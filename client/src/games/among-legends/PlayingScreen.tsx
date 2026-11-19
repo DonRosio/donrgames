@@ -5,10 +5,13 @@ import { useServerNow } from '../../core/session/context.ts';
 import { ConfirmDialog } from '../../core/ui/ConfirmDialog.tsx';
 import { RoleCard, formatClock } from './common.tsx';
 import type { ScreenProps } from './common.tsx';
+import { speak } from './speech.ts';
 import styles from './among-legends.module.css';
 
 /** How long the banner of the last alert stays on screen. */
 const BANNER_MS = 60_000;
+/** The order is read once the alarm (about 2.4 s) is over. */
+const AFTER_ALARM_MS = 2_600;
 
 /**
  * Rings when the server raises a new alert for this player. The alert present when the screen
@@ -28,12 +31,31 @@ function useAlarm(seq: number | undefined): boolean {
   return recent;
 }
 
+/**
+ * Reads aloud every new order of the Droïde, after the alarm. The orders already there when the
+ * screen appears (page reloaded) are not read again.
+ */
+function useSpokenOrders(orders: readonly string[] | undefined): void {
+  const heard = useRef(orders?.length ?? 0);
+  const count = orders?.length ?? 0;
+  const last = orders?.at(-1);
+  useEffect(() => {
+    if (last === undefined || count <= heard.current) return;
+    heard.current = count;
+    const timer = setTimeout(() => speak(last), AFTER_ALARM_MS);
+    return () => clearTimeout(timer);
+  }, [count, last]);
+}
+
 export function PlayingScreen({ view, isHost, act }: ScreenProps<'playing'>) {
   const now = useServerNow(1000);
   const recent = useAlarm(view.alert?.seq);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const revealed = view.chameleon?.role ?? null;
+  useSpokenOrders(view.droid?.orders);
+  const orders = view.droid?.orders ?? [];
+  const order = orders.at(-1);
 
   const end = async () => {
     setConfirming(false);
@@ -73,6 +95,33 @@ export function PlayingScreen({ view, isHost, act }: ScreenProps<'playing'>) {
           Caméléon : ton vrai rôle est <strong>{ROLES[revealed].name}</strong>. Remplis sa mission
           pour gagner 1 point de plus.
         </p>
+      )}
+
+      {view.droid && (
+        <div className={`card ${styles.droid} ${recent && order ? styles.flash : ''}`}>
+          {order ? (
+            <>
+              <p className={styles.modeLabel}>Ordre n°{orders.length}</p>
+              <p className={styles.droidOrder}>{order}</p>
+              <button type="button" className="btn btn-small" onClick={() => speak(order)}>
+                Réécouter
+              </button>
+            </>
+          ) : (
+            <p className={styles.modeLabel}>Premier ordre dans 3 à 7 minutes</p>
+          )}
+          <p className="muted">Si tu es mort, exécute-le dès ta réapparition.</p>
+          {orders.length > 1 && (
+            <details className={styles.droidHistory}>
+              <summary>Ordres précédents</summary>
+              <ol>
+                {orders.slice(0, -1).map((text, index) => (
+                  <li key={index}>{text}</li>
+                ))}
+              </ol>
+            </details>
+          )}
+        </div>
       )}
 
       <RoleCard role={revealed ?? view.role} compact />

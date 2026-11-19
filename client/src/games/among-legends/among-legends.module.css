@@ -219,6 +219,31 @@
   color: var(--danger);
 }
 
+/* Droïde: the last order, big, the earlier ones folded. */
+.droid {
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  border-width: 3px;
+  border-color: var(--accent);
+  text-align: center;
+}
+
+.droidOrder {
+  font-size: clamp(1.4rem, 4vw, 2rem);
+  font-weight: 800;
+}
+
+.droidHistory {
+  justify-self: stretch;
+  text-align: left;
+}
+
+.droidHistory summary {
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
 .flash {
   animation: flash 1s ease-in-out 6;
 }

@@ -123,9 +123,8 @@ export const ROLES: Readonly<Record<RoleId, RoleInfo>> = {
   droid: {
     id: 'droid',
     name: 'Droïde',
-    goal: 'Tu dois gagner la partie en respectant les ordres qui te sont donnés.',
-    points: ['+2 en cas de victoire, −2 en cas de défaite', '+1 si les ordres sont respectés'],
-    inDevelopment: true,
+    goal: 'Toutes les 3 à 7 minutes, une alarme puis une voix te donnent un ordre : exécute-le aussitôt (si tu es mort, dès ta réapparition). Et gagne la partie.',
+    points: ['+3 en cas de victoire, −3 en cas de défaite', "+1 d'office pour les ordres suivis"],
   },
 };
 

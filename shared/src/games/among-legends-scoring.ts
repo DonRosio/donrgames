@@ -105,7 +105,8 @@ export type ScoreRuleId =
   | 'crookDesignated'
   | 'twoFaceMatch'
   | 'chameleonMission'
-  | 'chameleonGuessed';
+  | 'chameleonGuessed'
+  | 'droidOrders';
 
 /** One line of the score breakdown of a player: `count` occurrences worth `points` in total. */
 export interface ScoreLine {
@@ -136,6 +137,7 @@ export const SCORE_LABELS: Readonly<Record<ScoreRuleId, string>> = {
   twoFaceMatch: 'Mode final en accord avec le résultat',
   chameleonMission: 'Mission de ton nouveau rôle remplie',
   chameleonGuessed: 'Caméléons démasqués comme tels',
+  droidOrders: "Ordres suivis (d'office)",
 };
 
 export interface ScoringInput {
@@ -235,8 +237,8 @@ function roleOutcome(role: RoleId, facts: Facts): RoleOutcome {
       };
     }
     case 'droid':
-      // In development: never drawn. Only the result counts (the orders are not tracked yet).
-      return { lines: result(2, -2), mission: won };
+      // The orders are not checked: their point is given to everybody who played the Droïde.
+      return { lines: [...result(3, -3), ...line('droidOrders', 1, 1)], mission: won };
     case 'chameleon':
       return { lines: [], mission: false };
   }

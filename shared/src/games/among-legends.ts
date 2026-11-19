@@ -93,7 +93,7 @@ export type AmongLegendsContract = typeof amongLegendsContract;
 export interface Alert {
   /** Increases with every new alert for this player: the client rings when it changes. */
   seq: number;
-  kind: 'twoFace' | 'chameleon';
+  kind: 'twoFace' | 'chameleon' | 'droid';
 }
 
 interface Base {
@@ -141,6 +141,8 @@ export type AmongLegendsView =
       twoFace: { mode: TwoFaceMode; nextSwitchAt: number } | null;
       /** Chameleon only: when its real role is revealed, and that role once revealed. */
       chameleon: { revealAt: number; role: RoleId | null } | null;
+      /** Droïde (or a Chameleon that became one): the orders received so far, oldest first. */
+      droid: { orders: string[] } | null;
       alert: Alert | null;
     })
   | (WithTeams & {

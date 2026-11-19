@@ -206,6 +206,13 @@ describe('computeScores: roles', () => {
     expect(game(roles, { minutes: 40, named: { leastDamageTaken: ['a'] } }).a!.total).toBe(4);
   });
 
+  it("Droïde: +3 / −3, and +1 d'office for the orders", () => {
+    const roles = ['droid', 'snake', 'crook', 'pacifist', 'impostor'] as RoleId[];
+    expect(game(roles).a!.total).toBe(4);
+    expect(game(roles, { won: false }).a!.total).toBe(-2);
+    expect(rule(game(roles, { won: false }), 'a', 'droidOrders')).toBe(1);
+  });
+
   it('Double Face: +2 when the final mode matches the result, nothing otherwise', () => {
     const roles = ['two-face', 'snake', 'crook', 'pacifist', 'impostor'] as RoleId[];
     const mode = (m: TwoFaceMode) => ({ modes: { a: m } });

@@ -7,6 +7,11 @@ import {
 } from '@mini-jeux/shared/games/among-legends-roles';
 import type { RoleId, Team } from '@mini-jeux/shared/games/among-legends-roles';
 import type { TeamStats } from '@mini-jeux/shared/games/among-legends-scoring';
+import {
+  DROID_MAX_DELAY_MS,
+  DROID_MIN_DELAY_MS,
+  DROID_ORDERS,
+} from '@mini-jeux/shared/games/among-legends-droid';
 import { createHarness } from '../../core/engine/harness.ts';
 import { seededRandom } from '../../core/engine/random.ts';
 import { validateGameDefinition } from '../../core/engine/validate.ts';
@@ -47,11 +52,11 @@ describe('Among Legends: teams and roles', () => {
     expect(() => validateGameDefinition(amongLegendsGame)).not.toThrow();
   });
 
-  it('keeps every playable role by default, the Droïde excepted', () => {
+  it('keeps every role by default', () => {
     const v = view(play(), 'alice', 'briefing');
-    expect(v.roles).not.toContain('droid');
+    expect(v.roles).toContain('droid');
     expect(v.roles).toContain('impostor');
-    expect(v.roles).toHaveLength(9);
+    expect(v.roles).toHaveLength(10);
   });
 
   it('with 5 players, skips the teams and draws 5 distinct roles, one of them the Imposteur', () => {
@@ -60,7 +65,6 @@ describe('Among Legends: teams and roles', () => {
       const roles = rolesOf(g, FIVE);
       expect(new Set(roles).size).toBe(5);
       expect(roles.filter((r) => r === 'impostor')).toHaveLength(1);
-      expect(roles).not.toContain('droid');
       expect(Object.values(view(g, 'alice', 'briefing').teams)).toEqual(Array(5).fill('blue'));
     }
   });
@@ -219,6 +223,53 @@ describe('Among Legends: during the game', () => {
     // Next switch at 21 minutes.
     g!.advance(21 * MINUTE - CHAMELEON_REVEAL_MS);
     expect(view(g!, chameleon, 'playing').alert).toEqual({ seq: 2, kind: 'twoFace' });
+  });
+
+  it('gives the Droïde a new order every 3 to 7 minutes, with an alarm, and to nobody else', () => {
+    const selected: RoleId[] = ['impostor', 'droid', 'superhero', 'snake', 'crook'];
+    const g = play(FIVE, selected);
+    const droid = holderOf(g, 'droid');
+    const other = FIVE.find((p) => p !== droid)!;
+    g.act('alice', 'start');
+    expect(view(g, droid, 'playing').droid).toEqual({ orders: [] });
+    expect(view(g, other, 'playing').droid).toBeNull();
+
+    g.advance(DROID_MIN_DELAY_MS - 1);
+    expect(view(g, droid, 'playing').alert).toBeNull();
+    g.advance(DROID_MAX_DELAY_MS - DROID_MIN_DELAY_MS + 1);
+    const first = view(g, droid, 'playing');
+    expect(first.alert).toEqual({ seq: 1, kind: 'droid' });
+    expect(first.droid!.orders).toHaveLength(1);
+    expect(DROID_ORDERS).toContain(first.droid!.orders[0]);
+
+    // An hour: between 60/7 and 60/3 orders, all different.
+    g.advance(60 * MINUTE);
+    const orders = view(g, droid, 'playing').droid!.orders;
+    expect(orders.length).toBeGreaterThanOrEqual(9);
+    expect(orders.length).toBeLessThanOrEqual(21);
+    expect(new Set(orders).size).toBe(orders.length);
+    expect(view(g, other, 'playing')).toMatchObject({ alert: null, droid: null });
+  });
+
+  it('turns a Chameleon into a Droïde that then receives orders', () => {
+    const selected: RoleId[] = ['impostor', 'droid', 'superhero', 'snake', 'crook', 'chameleon'];
+    let g: G | null = null;
+    for (let seed = 1; seed < 300 && !g; seed++) {
+      const candidate = play(FIVE, selected, seed);
+      const roles = rolesOf(candidate, FIVE);
+      if (roles.includes('chameleon') && !roles.includes('droid')) g = candidate;
+    }
+    const chameleon = holderOf(g!, 'chameleon');
+    g!.act('alice', 'start');
+    expect(view(g!, chameleon, 'playing').droid).toBeNull();
+    g!.advance(CHAMELEON_REVEAL_MS);
+    expect(view(g!, chameleon, 'playing')).toMatchObject({
+      chameleon: { role: 'droid' },
+      droid: { orders: [] },
+      alert: { seq: 1, kind: 'chameleon' },
+    });
+    g!.advance(DROID_MAX_DELAY_MS);
+    expect(view(g!, chameleon, 'playing')).toMatchObject({ alert: { seq: 2, kind: 'droid' } });
   });
 
   it('waits for the statistics when the host says the League of Legends game is over', () => {

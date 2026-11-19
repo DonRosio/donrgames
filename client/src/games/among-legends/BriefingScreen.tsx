@@ -41,6 +41,12 @@ export function BriefingScreen({ view, room, isHost, act }: ScreenProps<'briefin
           Ton vrai rôle te sera révélé à 15 minutes de jeu, avec une alarme.
         </p>
       )}
+      {view.role === 'droid' && (
+        <p className={styles.notice}>
+          Garde le son de cette page allumé : toutes les 3 à 7 minutes, une alarme sonne puis une
+          voix te lit ton ordre.
+        </p>
+      )}
 
       <div className={styles.actions}>
         <button

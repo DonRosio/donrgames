@@ -1,4 +1,9 @@
 import { amongLegendsContract } from '@mini-jeux/shared/games/among-legends';
+import {
+  DROID_MAX_DELAY_MS,
+  DROID_MIN_DELAY_MS,
+  DROID_ORDERS,
+} from '@mini-jeux/shared/games/among-legends-droid';
 import type {
   Alert,
   AmongLegendsContract,
@@ -28,6 +33,8 @@ export interface AmongLegendsState {
   twoFaceStart: Map<string, TwoFaceMode>;
   /** Real role of each Chameleon, once revealed. */
   chameleonRole: Map<string, RoleId>;
+  /** Orders given to each Droïde (Chameleon turned into one included): indexes in DROID_ORDERS. */
+  droidOrders: Map<string, number[]>;
   read: Set<string>;
   startedAt: number | null;
   /** Number of switches of the Double Faces already announced. */
@@ -45,7 +52,7 @@ export interface AmongLegendsState {
 type Ctx = GameContext<AmongLegendsContract>;
 
 /** Roles a team can draw, besides the Imposteur that every team has. */
-const NOT_DRAWABLE: ReadonlySet<RoleId> = new Set(['impostor', 'droid']);
+const NOT_DRAWABLE: ReadonlySet<RoleId> = new Set(['impostor']);
 
 /** Five distinct roles for one team: the Imposteur plus four others among the selected ones. */
 export function drawTeamRoles(selected: readonly RoleId[], random: GameRandom): RoleId[] {
@@ -98,7 +105,26 @@ function revealChameleons(state: AmongLegendsState, ctx: Ctx): void {
     state.chameleonRole.set(id, next);
     if (next === 'two-face') state.twoFaceStart.set(id, randomMode(ctx.random));
     alert(state, id, 'chameleon');
+    if (next === 'droid') scheduleOrder(ctx, id);
   }
+}
+
+const DROID_TIMER = 'droid:';
+
+/** Next order of a Droïde, 3 to 7 minutes from now (whole seconds). */
+function scheduleOrder(ctx: Ctx, playerId: string): void {
+  const spread = (DROID_MAX_DELAY_MS - DROID_MIN_DELAY_MS) / 1000;
+  ctx.schedule(DROID_TIMER + playerId, DROID_MIN_DELAY_MS + ctx.random.int(spread + 1) * 1000);
+}
+
+/** An order the Droïde has not had yet (any order once they all were given), then the alarm. */
+function giveOrder(state: AmongLegendsState, ctx: Ctx, playerId: string): void {
+  const given = state.droidOrders.get(playerId) ?? [];
+  const all = DROID_ORDERS.map((_, index) => index);
+  const fresh = all.filter((index) => !given.includes(index));
+  state.droidOrders.set(playerId, [...given, ctx.random.pick(fresh.length > 0 ? fresh : all)]);
+  alert(state, playerId, 'droid');
+  scheduleOrder(ctx, playerId);
 }
 
 /** Delay until the next Double Face switch, counted from the start of the game. */
@@ -173,6 +199,7 @@ export const amongLegendsGame = defineGame({
       roles: new Map(),
       twoFaceStart: new Map(),
       chameleonRole: new Map(),
+      droidOrders: new Map(),
       read: new Set(),
       startedAt: null,
       switches: 0,
@@ -232,6 +259,7 @@ export const amongLegendsGame = defineGame({
         if ([...state.roles.values()].includes('chameleon')) {
           ctx.schedule('chameleon', CHAMELEON_REVEAL_MS);
         }
+        for (const [id, role] of state.roles) if (role === 'droid') scheduleOrder(ctx, id);
       },
       on: {
         end(state, ctx) {
@@ -242,6 +270,10 @@ export const amongLegendsGame = defineGame({
       timer(state, ctx, id) {
         if (id === 'chameleon') {
           revealChameleons(state, ctx);
+          return;
+        }
+        if (id.startsWith(DROID_TIMER)) {
+          giveOrder(state, ctx, id.slice(DROID_TIMER.length));
           return;
         }
         state.switches++;
@@ -359,6 +391,7 @@ export const amongLegendsGame = defineGame({
     const elapsed = ctx.now() - startedAt;
     const start = state.twoFaceStart.get(viewer);
     const isTwoFace = currentRole(state, viewer) === 'two-face' && start !== undefined;
+    const isDroid = currentRole(state, viewer) === 'droid';
     return {
       ...common,
       phase: 'playing',
@@ -377,6 +410,9 @@ export const amongLegendsGame = defineGame({
               role: state.chameleonRole.get(viewer) ?? null,
             }
           : null,
+      droid: isDroid
+        ? { orders: (state.droidOrders.get(viewer) ?? []).map((index) => DROID_ORDERS[index]!) }
+        : null,
       alert: state.alerts.get(viewer) ?? null,
     };
   },
