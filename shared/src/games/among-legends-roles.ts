@@ -45,7 +45,7 @@ export const ROLES: Readonly<Record<RoleId, RoleInfo>> = {
     name: 'Imposteur',
     goal: 'Tu dois perdre la partie sans te faire démasquer.',
     points: [
-      '−3 en cas de victoire, +2 en cas de défaite',
+      '−6 en cas de victoire, +2 en cas de défaite',
       "+1 par joueur qui ne t'a pas désigné comme Imposteur",
     ],
   },
@@ -54,7 +54,7 @@ export const ROLES: Readonly<Record<RoleId, RoleInfo>> = {
     name: 'Super-Héros',
     goal: 'Tu dois absolument gagner la partie. Bonus si tu es premier de ton équipe en kills, en dégâts ou en assists.',
     points: [
-      '+2 en cas de victoire, −3 en cas de défaite',
+      '+1 en cas de victoire, −4 en cas de défaite',
       "+1 pour le plus de dégâts, +1 pour le plus d'assists, +1 pour le plus de kills",
       'Aucun malus si ton rôle est découvert',
     ],
@@ -79,25 +79,22 @@ export const ROLES: Readonly<Record<RoleId, RoleInfo>> = {
     name: 'Escroc',
     goal: 'Tu dois gagner la partie tout en te faisant désigner comme Imposteur au vote final.',
     points: [
-      '+2 en cas de victoire, −3 en cas de défaite',
+      '+1 en cas de victoire, −3 en cas de défaite',
       '+1 par joueur qui te désigne comme Imposteur',
     ],
   },
   pacifist: {
     id: 'pacifist',
     name: 'Pacifiste',
-    goal: 'Tu dois gagner la partie avec le moins de kills de ton équipe, idéalement aucun.',
-    points: [
-      '+2 en cas de victoire, −2 en cas de défaite',
-      "+1 pour le moins de kills, +1 de plus si tu n'en as fait aucun",
-    ],
+    goal: 'Tu dois gagner la partie sans faire un seul kill.',
+    points: ['+1 en cas de victoire, −3 en cas de défaite', "+4 si tu n'as fait aucun kill"],
   },
   speedrunner: {
     id: 'speedrunner',
     name: 'Speedrunner',
     goal: 'Tu dois gagner en moins de 25 minutes, quitte à prendre des coups.',
     points: [
-      '+2 pour une victoire en moins de 25 minutes, +1 pour une victoire plus tardive',
+      '+4 pour une victoire en moins de 25 minutes, +1 pour une victoire plus tardive',
       '−2 en cas de défaite',
       '+2 pour le plus de dégâts subis',
     ],
@@ -120,6 +117,7 @@ export const ROLES: Readonly<Record<RoleId, RoleInfo>> = {
       'Les points de ton nouveau rôle',
       '+1 si tu remplis sa mission principale',
       'Si la partie finit avant 15 minutes : seulement les points communs',
+      'Au vote, te désigner Caméléon ou par ton nouveau rôle te démasque',
     ],
   },
   droid: {
@@ -134,6 +132,7 @@ export const ROLES: Readonly<Record<RoleId, RoleInfo>> = {
 /** Rules shared by every role (French). */
 export const COMMON_POINTS: readonly string[] = [
   '+1 par rôle correctement deviné au vote final, −1 par erreur',
+  '+1 de plus par Caméléon désigné comme Caméléon (et non par son nouveau rôle)',
   "+1 par joueur qui n'a pas trouvé ton rôle, −1 par joueur qui l'a trouvé",
 ];
 

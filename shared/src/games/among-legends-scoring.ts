@@ -104,7 +104,8 @@ export type ScoreRuleId =
   | 'impostorHidden'
   | 'crookDesignated'
   | 'twoFaceMatch'
-  | 'chameleonMission';
+  | 'chameleonMission'
+  | 'chameleonGuessed';
 
 /** One line of the score breakdown of a player: `count` occurrences worth `points` in total. */
 export interface ScoreLine {
@@ -134,6 +135,7 @@ export const SCORE_LABELS: Readonly<Record<ScoreRuleId, string>> = {
   crookDesignated: "Joueurs qui t'ont désigné comme Imposteur",
   twoFaceMatch: 'Mode final en accord avec le résultat',
   chameleonMission: 'Mission de ton nouveau rôle remplie',
+  chameleonGuessed: 'Caméléons démasqués comme tels',
 };
 
 export interface ScoringInput {
@@ -182,13 +184,13 @@ function roleOutcome(role: RoleId, facts: Facts): RoleOutcome {
   switch (role) {
     case 'impostor':
       return {
-        lines: [...result(-3, 2), ...line('impostorHidden', facts.hidden, 1)],
+        lines: [...result(-6, 2), ...line('impostorHidden', facts.hidden, 1)],
         mission: !won,
       };
     case 'superhero':
       return {
         lines: [
-          ...result(2, -3),
+          ...result(1, -4),
           ...namedLines(facts, ['mostDamage', 1], ['mostAssists', 1], ['mostKills', 1]),
         ],
         mission: won,
@@ -204,19 +206,19 @@ function roleOutcome(role: RoleId, facts: Facts): RoleOutcome {
     }
     case 'crook':
       return {
-        lines: [...result(2, -3), ...line('crookDesignated', facts.designated, 1)],
+        lines: [...result(1, -3), ...line('crookDesignated', facts.designated, 1)],
         mission: won && facts.voters > 0 && facts.designated * 2 >= facts.voters,
       };
     case 'pacifist':
       return {
-        lines: [...result(2, -2), ...namedLines(facts, ['fewestKills', 1], ['zeroKills', 1])],
-        mission: won && facts.named('fewestKills'),
+        lines: [...result(1, -3), ...namedLines(facts, ['zeroKills', 4])],
+        mission: won && facts.named('zeroKills'),
       };
     case 'speedrunner': {
       const fast = minutes < SPEEDRUN_LIMIT_MIN;
       return {
         lines: [
-          ...(won ? line(fast ? 'winUnder25' : 'winOver25', 1, fast ? 2 : 1) : result(0, -2)),
+          ...(won ? line(fast ? 'winUnder25' : 'winOver25', 1, fast ? 4 : 1) : result(0, -2)),
           ...namedLines(facts, ['mostDamageTaken', 2]),
         ],
         mission: won && fast,
@@ -244,7 +246,8 @@ function roleOutcome(role: RoleId, facts: Facts): RoleOutcome {
  * Points of every player at the end of a game.
  *
  * - Common rules: +1 per correct guess, −1 per wrong one; +1 per voter who did not find your
- *   role, −1 per voter who did (no malus for the Super-Héros).
+ *   role, −1 per voter who did (no malus for the Super-Héros). A Chameleon is found when named
+ *   Caméléon or by its new role; naming it Caméléon is worth +1 more to the voter.
  * - Then the rules of the role. The Chameleon plays its real role once it discovered it, with
  *   +1 if it fulfils that role's main mission; before that (short game), only the common rules.
  * - A player without a ballot neither gives nor costs anything to the others.
@@ -253,6 +256,9 @@ export function computeScores(input: ScoringInput): Record<string, PlayerScore> 
   const { teams, roles, revealed, modes, stats, ballots } = input;
   const players = Object.keys(teams);
   const result: Record<string, PlayerScore> = {};
+  // A guess finds a player when it names their role, or, for a Chameleon, its new role.
+  const fits = (target: string, guess: RoleId) =>
+    guess === roles[target] || (roles[target] === 'chameleon' && guess === revealed[target]);
 
   for (const id of players) {
     const team = teams[id]!;
@@ -263,12 +269,15 @@ export function computeScores(input: ScoringInput): Record<string, PlayerScore> 
     const guesses = Object.entries(ballots)
       .filter(([voter, ballot]) => voter !== id && ballot[id] !== undefined)
       .map(([, ballot]) => ballot[id]!);
-    const found = guesses.filter((guess) => guess === real).length;
+    const found = guesses.filter((guess) => fits(id, guess)).length;
     const notFound = guesses.length - found;
 
     // What this player guessed about the others.
     const own = Object.entries(ballots[id] ?? {}).filter(([target]) => target !== id);
-    const right = own.filter(([target, guess]) => guess === roles[target]).length;
+    const right = own.filter(([target, guess]) => fits(target, guess)).length;
+    const chameleons = own.filter(
+      ([target, guess]) => guess === 'chameleon' && roles[target] === 'chameleon',
+    ).length;
 
     const teamStats = stats.teams[team];
     const facts: Facts = {
@@ -288,6 +297,7 @@ export function computeScores(input: ScoringInput): Record<string, PlayerScore> 
         ? line('chameleonMission', outcome.mission ? 1 : 0, 1)
         : []),
       ...line('guessRight', right, 1),
+      ...line('chameleonGuessed', chameleons, 1),
       ...line('guessWrong', own.length - right, -1),
       ...line('found', current === 'superhero' ? 0 : found, -1),
       ...line('notFound', notFound, 1),

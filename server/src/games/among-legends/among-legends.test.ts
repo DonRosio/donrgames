@@ -466,14 +466,13 @@ describe('Among Legends: statistics, vote and results', () => {
       const v = view(g, 'dave', 'results');
       expect(v).toMatchObject({ winner: 'blue', minutes: 30, myGuesses: guessesOf(g, 'dave') });
       // Team stats: alice most kills and damage, bob most deaths, carol most assists, erin fewest
-      // kills. Victory. Everybody guessed everything: +4 for the guesses, −4 for having been
+      // kills (not zero: no point for the Pacifiste). Victory. Everybody guessed everything: +4 for the guesses, −4 for having been
       // found (none for the Super-Héros).
       const bonus: Record<string, Record<string, number>> = {
         superhero: { alice: 2, carol: 1 },
         snake: { alice: 1, bob: 1 },
-        pacifist: { erin: 1 },
       };
-      const base = { impostor: -3, superhero: 2, snake: 2, crook: 2, pacifist: 2 };
+      const base = { impostor: -6, superhero: 1, snake: 2, crook: 1, pacifist: 1 };
       for (const p of FIVE) {
         const role = roleOf(g, p) as keyof typeof base;
         expect(v.players[p]!.role).toBe(role);

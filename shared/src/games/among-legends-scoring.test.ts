@@ -62,7 +62,7 @@ function perfectBallots(roles: Record<string, RoleId>) {
 describe('computeScores: common rules', () => {
   it('gives nothing without votes nor performance', () => {
     const scores = game(['superhero', 'snake', 'crook', 'pacifist', 'speedrunner'], { won: true });
-    expect(scores.a!.total).toBe(2);
+    expect(scores.a!.total).toBe(1);
     expect(Object.keys(scores)).toHaveLength(5);
   });
 
@@ -127,7 +127,7 @@ describe('computeScores: common rules', () => {
 });
 
 describe('computeScores: roles', () => {
-  it('Imposteur: −3 on a victory, +2 on a defeat, +2 per voter who missed it (common + own)', () => {
+  it('Imposteur: −6 on a victory, +2 on a defeat, +2 per voter who missed it (common + own)', () => {
     const roles = ['impostor', 'snake', 'crook', 'pacifist', 'superhero'] as RoleId[];
     const ballots: Ballots = {
       b: { a: 'snake' },
@@ -135,30 +135,30 @@ describe('computeScores: roles', () => {
       d: { a: 'impostor' }, // finds
     };
     const win = game(roles, { won: true, ballots });
-    expect(rule(win, 'a', 'win')).toBe(-3);
+    expect(rule(win, 'a', 'win')).toBe(-6);
     expect(rule(win, 'a', 'impostorHidden')).toBe(2);
     expect(rule(win, 'a', 'notFound')).toBe(2);
     expect(rule(win, 'a', 'found')).toBe(-1);
-    expect(win.a!.total).toBe(-3 + 2 + 2 - 1);
+    expect(win.a!.total).toBe(-6 + 2 + 2 - 1);
     const loss = game(roles, { won: false, ballots });
     expect(rule(loss, 'a', 'loss')).toBe(2);
     expect(loss.a!.total).toBe(2 + 2 + 2 - 1);
   });
 
-  it('Super-Héros: +2 / −3, and a bonus for kills, assists and damage even after a defeat', () => {
+  it('Super-Héros: +1 / −4, and a bonus for kills, assists and damage even after a defeat', () => {
     const roles = ['superhero', 'snake', 'crook', 'pacifist', 'impostor'] as RoleId[];
     const named = { mostKills: ['a'], mostAssists: ['a', 'b'], mostDamage: ['a'] };
     const win = game(roles, { won: true, named });
-    expect(win.a!.total).toBe(2 + 3);
+    expect(win.a!.total).toBe(1 + 3);
     const loss = game(roles, { won: false, named });
-    expect(loss.a!.total).toBe(-3 + 3);
+    expect(loss.a!.total).toBe(-4 + 3);
     expect(rule(loss, 'a', 'mostAssists')).toBe(1);
   });
 
   it('bonuses only go to the players named', () => {
     const roles = ['superhero', 'snake', 'crook', 'pacifist', 'impostor'] as RoleId[];
     const scores = game(roles, { named: { mostKills: ['b'], mostDamage: ['b'] } });
-    expect(scores.a!.total).toBe(2);
+    expect(scores.a!.total).toBe(1);
   });
 
   it('Serpentin: +2 / −2, +1 for damage, +1 for deaths', () => {
@@ -168,32 +168,33 @@ describe('computeScores: roles', () => {
     expect(game(roles, { named, won: false }).a!.total).toBe(0);
   });
 
-  it('Escroc: +2 / −3, +1 per voter who names it Imposteur', () => {
+  it('Escroc: +1 / −3, +1 per voter who names it Imposteur', () => {
     const roles = ['crook', 'snake', 'impostor', 'pacifist', 'superhero'] as RoleId[];
     const ballots: Ballots = { b: { a: 'impostor' }, c: { a: 'impostor' }, d: { a: 'crook' } };
     const win = game(roles, { ballots });
     expect(rule(win, 'a', 'crookDesignated')).toBe(2);
     // Two fooled (+2 common), one found it (−1).
-    expect(win.a!.total).toBe(2 + 2 + 2 - 1);
+    expect(win.a!.total).toBe(1 + 2 + 2 - 1);
     expect(game(roles, { ballots, won: false }).a!.total).toBe(-3 + 2 + 2 - 1);
   });
 
-  it('Pacifiste: +2 / −2, +1 for the fewest kills and +1 more with none', () => {
+  it('Pacifiste: +1 / −3, +4 with zero kills, nothing for the fewest kills alone', () => {
     const roles = ['pacifist', 'snake', 'crook', 'superhero', 'impostor'] as RoleId[];
-    expect(game(roles, { named: { fewestKills: ['a'] } }).a!.total).toBe(3);
+    expect(game(roles, { named: { fewestKills: ['a'] } }).a!.total).toBe(1);
     const none = { fewestKills: ['a'], zeroKills: ['a'] };
-    expect(game(roles, { named: none }).a!.total).toBe(4);
-    expect(game(roles, { named: none, won: false }).a!.total).toBe(0);
+    expect(game(roles, { named: none }).a!.total).toBe(5);
+    expect(game(roles, { named: none, won: false }).a!.total).toBe(1);
+    expect(game(roles, { won: false }).a!.total).toBe(-3);
   });
 
-  it('Speedrunner: +2 under 25 minutes, +1 later, −2 on a defeat, +2 for the damage taken', () => {
+  it('Speedrunner: +4 under 25 minutes, +1 later, −2 on a defeat, +2 for the damage taken', () => {
     const roles = ['speedrunner', 'snake', 'crook', 'pacifist', 'impostor'] as RoleId[];
-    expect(game(roles, { minutes: 24 }).a!.total).toBe(2);
+    expect(game(roles, { minutes: 24 }).a!.total).toBe(4);
     expect(game(roles, { minutes: 25 }).a!.total).toBe(1);
     expect(game(roles, { minutes: 40 }).a!.total).toBe(1);
     expect(game(roles, { minutes: 20, won: false }).a!.total).toBe(-2);
     const hit = { mostDamageTaken: ['a'] };
-    expect(game(roles, { minutes: 20, named: hit }).a!.total).toBe(4);
+    expect(game(roles, { minutes: 20, named: hit }).a!.total).toBe(6);
     expect(game(roles, { minutes: 20, named: hit, won: false }).a!.total).toBe(0);
   });
 
@@ -239,19 +240,39 @@ describe('computeScores: Chameleon', () => {
     expect(rule(partial, 'a', 'chameleonMission')).toBe(0);
   });
 
-  it('is voted on as Caméléon, whatever its new role', () => {
-    const ballots: Ballots = { b: { a: 'chameleon' }, c: { a: 'snake' } };
+  it('is found when named Caméléon or by its new role; Caméléon is worth +1 more', () => {
+    const ballots: Ballots = { b: { a: 'chameleon' }, c: { a: 'snake' }, d: { a: 'crook' } };
     const scores = game(roles, { revealed: { a: 'snake' }, ballots });
-    expect(rule(scores, 'a', 'found')).toBe(-1);
+    expect(rule(scores, 'a', 'found')).toBe(-2);
     expect(rule(scores, 'a', 'notFound')).toBe(1);
+    expect(rule(scores, 'b', 'guessRight')).toBe(1);
+    expect(rule(scores, 'b', 'chameleonGuessed')).toBe(1);
+    expect(rule(scores, 'c', 'guessRight')).toBe(1);
+    expect(rule(scores, 'c', 'chameleonGuessed')).toBe(0);
+    expect(rule(scores, 'd', 'guessWrong')).toBe(-1);
+  });
+
+  it('before 15 minutes, only "Caméléon" finds it', () => {
+    const ballots: Ballots = { b: { a: 'chameleon' }, c: { a: 'snake' } };
+    const scores = game(roles, { ballots });
+    expect(rule(scores, 'b', 'guessRight') + rule(scores, 'b', 'chameleonGuessed')).toBe(2);
+    expect(rule(scores, 'c', 'guessWrong')).toBe(-1);
+  });
+
+  it('the new role of a Chameleon does not make other players found', () => {
+    // e is the real Imposteur; naming the Chameleon "impostor" (its new role) finds only a.
+    const ballots: Ballots = { b: { a: 'impostor', e: 'snake' } };
+    const scores = game(roles, { revealed: { a: 'impostor' }, ballots });
+    expect(rule(scores, 'b', 'guessRight')).toBe(1);
+    expect(rule(scores, 'b', 'guessWrong')).toBe(-1);
   });
 
   it('has no malus when found as a Super-Héros (current role)', () => {
     const ballots: Ballots = { b: { a: 'chameleon' }, c: { a: 'chameleon' } };
     const scores = game(roles, { revealed: { a: 'superhero' }, ballots });
     expect(rule(scores, 'a', 'found')).toBe(0);
-    // Super-Héros: +2, mission (win) +1.
-    expect(scores.a!.total).toBe(3);
+    // Super-Héros: +1, mission (win) +1.
+    expect(scores.a!.total).toBe(2);
   });
 
   it('missions by role', () => {
@@ -259,8 +280,8 @@ describe('computeScores: Chameleon', () => {
       rule(game(roles, { revealed: { a: revealed }, ...over }), 'a', 'chameleonMission');
     expect(mission('superhero')).toBe(1);
     expect(mission('superhero', { won: false })).toBe(0);
-    expect(mission('pacifist', { named: { fewestKills: ['a'] } })).toBe(1);
-    expect(mission('pacifist')).toBe(0);
+    expect(mission('pacifist', { named: { fewestKills: ['a'], zeroKills: ['a'] } })).toBe(1);
+    expect(mission('pacifist', { named: { fewestKills: ['a'] } })).toBe(0);
     expect(mission('speedrunner', { minutes: 24 })).toBe(1);
     expect(mission('speedrunner', { minutes: 26 })).toBe(0);
     expect(mission('marathoner', { minutes: 36 })).toBe(1);
@@ -325,10 +346,10 @@ describe('computeScores: two teams', () => {
       },
       ballots: {},
     });
-    expect(scores.a!.total).toBe(-3 + 1); // blue lost, most kills
-    expect(scores.f!.total).toBe(2 + 2); // red won, most kills + assists
+    expect(scores.a!.total).toBe(-4 + 1); // blue lost, most kills
+    expect(scores.f!.total).toBe(1 + 2); // red won, most kills + assists
     expect(scores.e!.total).toBe(2); // blue impostor, defeat
-    expect(scores.j!.total).toBe(-3);
+    expect(scores.j!.total).toBe(-6);
   });
 
   it('counts the guesses about the other team like any other', () => {
