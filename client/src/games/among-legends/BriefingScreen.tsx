@@ -3,6 +3,7 @@ import { playAlarm } from '../../core/media/alarm.ts';
 import { resumeAudio } from '../../core/media/audio.ts';
 import { RoleCard, Teams, nameOf } from './common.tsx';
 import type { ScreenProps } from './common.tsx';
+import { VoiceCheck } from './VoiceCheck.tsx';
 import styles from './among-legends.module.css';
 
 const MODE_TEXT = {
@@ -42,10 +43,13 @@ export function BriefingScreen({ view, room, isHost, act }: ScreenProps<'briefin
         </p>
       )}
       {view.role === 'droid' && (
-        <p className={styles.notice}>
-          Garde le son de cette page allumé : toutes les 3 à 7 minutes, une alarme sonne puis une
-          voix te lit ton ordre.
-        </p>
+        <>
+          <p className={styles.notice}>
+            Garde le son de cette page allumé : toutes les 3 à 7 minutes, une alarme sonne puis une
+            voix te lit ton ordre.
+          </p>
+          <VoiceCheck />
+        </>
       )}
 
       <div className={styles.actions}>

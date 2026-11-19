@@ -5,7 +5,8 @@ import { useServerNow } from '../../core/session/context.ts';
 import { ConfirmDialog } from '../../core/ui/ConfirmDialog.tsx';
 import { RoleCard, formatClock } from './common.tsx';
 import type { ScreenProps } from './common.tsx';
-import { speak } from './speech.ts';
+import { speak, useHasVoice } from './speech.ts';
+import { VoiceCheck } from './VoiceCheck.tsx';
 import styles from './among-legends.module.css';
 
 /** How long the banner of the last alert stays on screen. */
@@ -54,6 +55,7 @@ export function PlayingScreen({ view, isHost, act }: ScreenProps<'playing'>) {
   const [error, setError] = useState<string | null>(null);
   const revealed = view.chameleon?.role ?? null;
   useSpokenOrders(view.droid?.orders);
+  const hasVoice = useHasVoice();
   const orders = view.droid?.orders ?? [];
   const order = orders.at(-1);
 
@@ -103,14 +105,17 @@ export function PlayingScreen({ view, isHost, act }: ScreenProps<'playing'>) {
             <>
               <p className={styles.modeLabel}>Ordre n°{orders.length}</p>
               <p className={styles.droidOrder}>{order}</p>
-              <button type="button" className="btn btn-small" onClick={() => speak(order)}>
-                Réécouter
-              </button>
+              {hasVoice && (
+                <button type="button" className="btn btn-small" onClick={() => speak(order)}>
+                  Réécouter
+                </button>
+              )}
             </>
           ) : (
             <p className={styles.modeLabel}>Premier ordre dans 3 à 7 minutes</p>
           )}
           <p className="muted">Si tu es mort, exécute-le dès ta réapparition.</p>
+          {!hasVoice && <VoiceCheck />}
           {orders.length > 1 && (
             <details className={styles.droidHistory}>
               <summary>Ordres précédents</summary>
