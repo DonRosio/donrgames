@@ -35,6 +35,14 @@ interface Table {
 
 const nothing = () => () => {};
 
+function hasWebGL(): boolean {
+  try {
+    return document.createElement('canvas').getContext('webgl2') !== null;
+  } catch {
+    return false;
+  }
+}
+
 /** The whole game: the 3D board behind, the panels in front. */
 export function TableScreen({
   view,
@@ -47,7 +55,8 @@ export function TableScreen({
   const canvas = useRef<HTMLCanvasElement>(null);
   const latest = useRef(view);
   const [table, setTable] = useState<Table | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<'webgl' | 'loading' | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [panel, setPanel] = useState<Panel>(null);
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState<'bankrupt' | 'finish' | null>(null);
@@ -68,15 +77,17 @@ export function TableScreen({
         created.director.update(latest.current);
         setTable(created);
       })
-      .catch(() => {
-        if (!gone) setFailed(true);
+      .catch((failure: unknown) => {
+        if (gone) return;
+        console.error(failure);
+        setFailed(hasWebGL() ? 'loading' : 'webgl');
       });
     return () => {
       gone = true;
       created?.director.stop();
       created?.stage.dispose();
     };
-  }, []);
+  }, [attempt]);
 
   useEffect(() => {
     latest.current = view;
@@ -133,10 +144,24 @@ export function TableScreen({
         <canvas ref={canvas} aria-label="Plateau de jeu en 3D : clique sur une case pour la voir" />
         {!table && !failed && <p className={styles.loading}>On installe le plateau…</p>}
         {failed && (
-          <p className={styles.loading}>
-            La 3D ne démarre pas dans ce navigateur (WebGL désactivé ?). Tu peux jouer avec les
-            boutons, sans le plateau.
-          </p>
+          <div className={styles.loading} role="alert">
+            <p>
+              {failed === 'webgl'
+                ? 'La 3D ne démarre pas : ton navigateur n’a pas accès à la carte graphique. Redémarre le PC (souvent nécessaire après une mise à jour du pilote), ou active l’accélération graphique dans les réglages du navigateur.'
+                : 'La 3D ne démarre pas : le plateau n’a pas pu se charger.'}
+            </p>
+            <p>En attendant, tu peux jouer avec les boutons, sans le plateau.</p>
+            <button
+              type="button"
+              className="btn btn-small"
+              onClick={() => {
+                setFailed(null);
+                setAttempt((count) => count + 1);
+              }}
+            >
+              Réessayer
+            </button>
+          </div>
         )}
       </div>
 
