@@ -26,6 +26,35 @@ export function TurnBar({ view, me, busy, run, onProperties, onBankrupt }: TurnB
   const self = view.players.find((candidate) => candidate.id === me);
   if (busy || view.auction) return null;
 
+  if (view.order) {
+    const { rolls, waiting } = view.order;
+    if (!waiting.includes(me)) {
+      return (
+        <Bar
+          text={`On attend les dés de ${waiting.map((id) => nameOf(view, id)).join(', ')}…`}
+          waiting
+        />
+      );
+    }
+    return (
+      <Bar
+        text={
+          (rolls[me]?.length ?? 0) > 0
+            ? 'Égalité ! Relance pour vous départager.'
+            : 'Qui commence ? Le plus haut score joue en premier, le plus petit en dernier.'
+        }
+      >
+        <button
+          type="button"
+          className={`btn btn-primary ${styles.big}`}
+          onClick={() => run('roll', {})}
+        >
+          Lancer les dés
+        </button>
+      </Bar>
+    );
+  }
+
   const debt = view.debts[0];
   if (debt) {
     const total = view.debts.reduce((sum, d) => sum + (d.from === me ? d.amount : 0), 0);
@@ -58,6 +87,7 @@ export function TurnBar({ view, me, busy, run, onProperties, onBankrupt }: TurnB
 
   if (!mine) {
     const doing = {
+      order: '',
       roll: 'va lancer les dés',
       buy: 'réfléchit à un achat',
       card: 'lit sa carte',
@@ -76,7 +106,7 @@ export function TurnBar({ view, me, busy, run, onProperties, onBankrupt }: TurnB
               ? view.again
                 ? 'Double ! Tu rejoues.'
                 : 'À toi de jouer !'
-              : `Garde à vue : fais un double, ou paie (essai ${player.jail + 1} sur 3).`
+              : `En prison : fais un double, ou paie (essai ${player.jail + 1} sur 3).`
           }
         >
           <button

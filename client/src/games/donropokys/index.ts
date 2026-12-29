@@ -12,7 +12,7 @@ export const donropokysClient = defineClientGame<DonropokysContract, DonropokysV
     NOT_NOW: 'Pas maintenant.',
     NOT_ENOUGH_CASH: 'Tu n’as pas assez d’argent.',
     DEBT_FIRST: 'Il faut d’abord régler la dette en cours.',
-    NOT_IN_JAIL: 'Tu n’es pas en garde à vue.',
+    NOT_IN_JAIL: 'Tu n’es pas en prison.',
     NO_JAIL_CARD: 'Tu n’as pas de carte de sortie.',
     BID_TOO_LOW: 'Quelqu’un a déjà proposé autant ou plus.',
     NOT_YOURS: 'Cette propriété n’est pas à toi.',

@@ -36,6 +36,10 @@ import type { GameRandom } from '../../core/engine/random.ts';
 
 export interface PlayerState {
   id: string;
+  /** Fixed, unlike the place in the playing order. */
+  seat: number;
+  /** Totals of the draw for the playing order, one more after each tie. */
+  orderRolls: number[];
   cash: number;
   position: number;
   /** Failed attempts to leave the jail, null when free. */
@@ -159,12 +163,20 @@ export function raisable(state: TableState, id: string): number {
 export const debtOf = (state: TableState, id: string) =>
   state.debts.reduce((sum, debt) => sum + (debt.from === id ? debt.amount : 0), 0);
 
-/** The player the game is waiting for (nobody in particular during an auction). */
-export function awaitedPlayer(state: TableState): string | null {
-  if (state.over) return null;
+/** The players the game is waiting for (nobody in particular during an auction). */
+export function awaitedPlayers(state: TableState): string[] {
+  if (state.over) return [];
+  if (state.step === 'order') return orderWaiting(state);
   const [debt] = state.debts;
-  if (debt) return debt.from;
-  return state.step === 'auction' ? null : currentOf(state).id;
+  if (debt) return [debt.from];
+  return state.step === 'auction' ? [] : [currentOf(state).id];
+}
+
+/** Properties and trades: only during one's own turn, or to pay a debt. */
+export function canManage(state: TableState, id: string): boolean {
+  if (state.over || state.step === 'order') return false;
+  if (state.debts.length > 0) return debtOf(state, id) > 0;
+  return currentOf(state).id === id && ['roll', 'buy', 'end'].includes(state.step);
 }
 
 const housesInGroup = (state: TableState, index: number) =>
@@ -204,7 +216,7 @@ export function canRedeem(state: TableState, id: string, index: number): boolean
 }
 
 export function manageable(state: TableState, id: string) {
-  const mine = owned(state, id);
+  const mine = canManage(state, id) ? owned(state, id) : [];
   return {
     build: mine.filter((index) => canBuild(state, id, index)),
     sell: mine.filter((index) => canSell(state, id, index)),
@@ -271,9 +283,48 @@ export function settleDebts(state: TableState, env: Env): void {
   walk(state, env, steps);
 }
 
+// ---------------------------------------------------------------- playing order
+
+/**
+ * Who must still roll: those who have not, and those tied with somebody. A tie is broken by
+ * rolling again, only between the tied players, whose later totals count after the first ones.
+ */
+export function orderWaiting(state: TableState): string[] {
+  const players = alive(state);
+  return players
+    .filter((player) =>
+      players.some(
+        (other) =>
+          other !== player && player.orderRolls.every((total, i) => other.orderRolls[i] === total),
+      ),
+    )
+    .map((player) => player.id);
+}
+
+export function rollForOrder(state: TableState, env: Env, id: string): void {
+  const dice: [number, number] = [1 + env.random.int(6), 1 + env.random.int(6)];
+  playerOf(state, id).orderRolls.push(dice[0] + dice[1]);
+  emit(state, { type: 'roll', player: id, dice, order: true });
+  settleOrder(state);
+}
+
+/** Once everybody is told apart: the highest total starts, the lowest plays last. */
+function settleOrder(state: TableState): void {
+  if (orderWaiting(state).length > 0) return;
+  state.players.sort((a, b) => {
+    const tie = a.orderRolls.findIndex((total, i) => total !== b.orderRolls[i]);
+    return (b.orderRolls[tie] ?? 0) - (a.orderRolls[tie] ?? 0);
+  });
+  state.current = state.players.findIndex((player) => !player.bankrupt);
+  emit(state, { type: 'order', players: alive(state).map((player) => player.id) });
+  beginTurn(state);
+}
+
 // ---------------------------------------------------------------- turns and moves
 
 export function beginTurn(state: TableState): void {
+  // Trades are made during the turn of the one who proposes them.
+  state.trades = [];
   Object.assign(state, { step: 'roll', again: false, doubles: 0, dice: null });
   emit(state, { type: 'turn', player: currentOf(state).id, round: state.round });
 }
@@ -655,6 +706,7 @@ export function eliminate(state: TableState, env: Env, id: string, creditor: str
   emit(state, { type: 'bankrupt', player: id, to: creditor });
 
   if (alive(state).length <= 1) return finish(state);
+  if (state.step === 'order') return settleOrder(state);
   if (creditor !== null) chargeInterest(state, creditor, spaces);
 
   if (state.auction?.bidder === id) {
@@ -680,20 +732,29 @@ function raiseCash(state: TableState, env: Env, id: string): void {
     if (raisable(state, id) < debtOf(state, id)) {
       return eliminate(state, env, id, state.debts.find((debt) => debt.from === id)!.to);
     }
-    const { sell: sellable, mortgage: free } = manageable(state, id);
+    const mine = owned(state, id);
+    const free = mine.filter((index) => canMortgage(state, id, index));
     const cheapest = free.toSorted(
       (a, b) => propertyAt(state, a).price - propertyAt(state, b).price,
     )[0];
     if (cheapest !== undefined) mortgage(state, cheapest);
-    else sell(state, sellable[0]!);
+    else
+      sell(
+        state,
+        mine.find((index) => canSell(state, id, index))!,
+      );
     settleDebts(state, env);
   }
 }
 
 /** The most cautious move for whoever the game is waiting for (absent player, or host's skip). */
-export function autoStep(state: TableState, env: Env): void {
+export function autoStep(state: TableState, env: Env, ids = awaitedPlayers(state)): void {
   const [debt] = state.debts;
   if (state.over) return;
+  if (state.step === 'order') {
+    for (const id of ids) rollForOrder(state, env, id);
+    return;
+  }
   if (debt) return raiseCash(state, env, debt.from);
   switch (state.step) {
     case 'roll':
@@ -721,8 +782,10 @@ export function createTable(
   return {
     board,
     options,
-    players: env.random.shuffle(players).map((id) => ({
+    players: env.random.shuffle(players).map((id, seat) => ({
       id,
+      seat,
+      orderRolls: [],
       cash: options.startCash,
       position: 0,
       jail: null,
@@ -735,7 +798,7 @@ export function createTable(
     current: 0,
     round: 1,
     startedAt: env.now(),
-    step: 'roll',
+    step: 'order',
     again: false,
     doubles: 0,
     dice: null,

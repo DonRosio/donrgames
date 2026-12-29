@@ -40,6 +40,7 @@ const env: rules.Env = {
 
 const table = (options: Partial<Options> = {}, players = ['ann', 'bob', 'cat']): TableState => {
   const state = rules.createTable(env, DEFAULT_BOARD, { ...OPTIONS, ...options }, players);
+  // Past the draw for the playing order, tested apart.
   rules.beginTurn(state);
   return state;
 };
@@ -70,6 +71,65 @@ function draw(state: TableState, effect: CardEffect, from = 7, deck: DeckId = 'c
 beforeEach(() => {
   dice = [];
   now = 0;
+});
+
+describe('playing order', () => {
+  const draw = (players: string[]) => rules.createTable(env, DEFAULT_BOARD, OPTIONS, players);
+  const rollFor = (state: TableState, id: string, a: number, b: number) => {
+    dice.push(a, b);
+    rules.rollForOrder(state, env, id);
+  };
+
+  it('goes from the highest total to the lowest', () => {
+    const state = draw(['ann', 'bob', 'cat']);
+    expect(rules.awaitedPlayers(state)).toEqual(['ann', 'bob', 'cat']);
+    rollFor(state, 'cat', 2, 2);
+    rollFor(state, 'ann', 1, 2);
+    expect(rules.awaitedPlayers(state)).toEqual(['bob']);
+    rollFor(state, 'bob', 6, 5);
+    expect(state.players.map((player) => player.id)).toEqual(['bob', 'cat', 'ann']);
+    expect(rules.currentOf(state).id).toBe('bob');
+    expect(state).toMatchObject({ step: 'roll', round: 1 });
+    // The piece and the colour do not follow the order.
+    expect(rules.playerOf(state, 'ann').seat).toBe(0);
+  });
+
+  it('makes only the tied players roll again, without losing their rank', () => {
+    const state = draw(['ann', 'bob', 'cat']);
+    rollFor(state, 'ann', 3, 3);
+    rollFor(state, 'bob', 2, 4);
+    rollFor(state, 'cat', 1, 2);
+    expect(rules.awaitedPlayers(state)).toEqual(['ann', 'bob']);
+    rollFor(state, 'ann', 1, 1);
+    rollFor(state, 'bob', 1, 1);
+    expect(rules.awaitedPlayers(state)).toEqual(['ann', 'bob']);
+    rollFor(state, 'ann', 1, 1);
+    rollFor(state, 'bob', 1, 2);
+    // Ann rolled less than Cat on the second time, but stays before her.
+    expect(state.players.map((player) => player.id)).toEqual(['bob', 'ann', 'cat']);
+  });
+
+  it('goes on without a player who leaves', () => {
+    const state = draw(['ann', 'bob', 'cat']);
+    rollFor(state, 'ann', 1, 2);
+    rollFor(state, 'bob', 5, 5);
+    rules.eliminate(state, env, 'cat', null);
+    expect(state.step).toBe('roll');
+    expect(rules.currentOf(state).id).toBe('bob');
+  });
+});
+
+describe('managing', () => {
+  it('is only for the current player, or for those in debt', () => {
+    const state = table();
+    own(state, 'ann', 1);
+    own(state, 'bob', 5);
+    expect(rules.manageable(state, 'ann').mortgage).toEqual([1]);
+    expect(rules.manageable(state, 'bob').mortgage).toEqual([]);
+    state.debts = [{ from: 'bob', to: 'ann', amount: 5000, reason: 'card' }];
+    expect(rules.canManage(state, 'ann')).toBe(false);
+    expect(rules.manageable(state, 'bob').mortgage).toEqual([5]);
+  });
 });
 
 describe('turns', () => {
@@ -455,7 +515,7 @@ describe('debts and bankruptcy', () => {
     state.players[0]!.cash = 10;
     roll(state, 2, 3);
     expect(state.debts).toEqual([{ from: 'ann', to: 'bob', amount: 25, reason: 'rent' }]);
-    expect(rules.awaitedPlayer(state)).toBe('ann');
+    expect(rules.awaitedPlayers(state)).toEqual(['ann']);
     rules.mortgage(state, 38);
     rules.settleDebts(state, env);
     expect(state.debts).toEqual([]);

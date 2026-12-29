@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { BOARD_SIZE, HOTEL, isProperty } from '@mini-jeux/shared/games/donropokys-board';
 import type { PublicBoard } from '@mini-jeux/shared/games/donropokys-board';
-import { drawBoard } from './board-texture.ts';
+import { BOARD_FONT, drawBoard } from './board-texture.ts';
 import {
   BAR_DEPTH,
   CELL_DEPTH,
   CELL_WIDTH,
+  DECK_PLACE,
   FRAME,
   HALF,
   isCorner,
@@ -46,6 +47,7 @@ interface Tween {
 
 export interface TokenInfo {
   id: string;
+  seat: number;
   color: string;
 }
 
@@ -69,7 +71,8 @@ interface DeedPieces {
   buildings: THREE.Group[];
 }
 
-export type CameraMode = 'table' | 'token' | 'dice';
+/** What the camera looks at: the whole board, the viewer's piece, or a space from above. */
+type Shot = { kind: 'board' } | { kind: 'mine' } | { kind: 'above'; space: number };
 
 /** From the best to the lightest. */
 const QUALITIES = [
@@ -101,17 +104,26 @@ export class Stage {
   readonly #resizer: ResizeObserver;
   readonly #still: boolean;
   #current: string | null = null;
-  #mode: CameraMode = 'table';
+  #shot: Shot = { kind: 'mine' };
+  /** Player looking at this stage. */
+  readonly #me: string;
   /** The player took the camera: it stays where they put it until recentred. */
   #free = false;
-  #goal = { position: new THREE.Vector3(), target: new THREE.Vector3() };
+  /** Where the camera goes: a point, and an angle and a distance around it. */
+  #goal = { target: new THREE.Vector3(), orbit: new THREE.Spherical() };
   #disposed = false;
   #quality = 0;
   /** Images drawn since the last look at the speed. */
   #pace = { frames: 0, seconds: 0, slow: 0 };
   readonly #sun: THREE.Light;
 
-  constructor(canvas: HTMLCanvasElement, board: PublicBoard, players: readonly TokenInfo[]) {
+  constructor(
+    canvas: HTMLCanvasElement,
+    board: PublicBoard,
+    players: readonly TokenInfo[],
+    me: string,
+  ) {
+    this.#me = me;
     const small = Math.min(window.innerWidth, window.innerHeight) < 700;
     this.#still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     this.#renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -143,11 +155,11 @@ export class Stage {
       opacity: 0.4,
     });
 
-    players.forEach(({ id, color }, index) => {
-      const group = createToken(index, color);
+    for (const { id, seat, color } of players) {
+      const group = createToken(seat, color);
       this.#scene.add(group);
-      this.#tokens.set(id, { group, position: 0, jailed: false, spot: index });
-    });
+      this.#tokens.set(id, { group, position: 0, jailed: false, spot: seat });
+    }
 
     this.#controls = new OrbitControls(this.#camera, canvas);
     Object.assign(this.#controls, {
@@ -164,8 +176,10 @@ export class Stage {
     this.#resizer.observe(canvas.parentElement!);
     this.#resize();
     this.#aim();
-    this.#camera.position.copy(this.#goal.position).multiplyScalar(1.7);
-    this.#controls.target.copy(this.#goal.target);
+    // Arrives from further away.
+    const { target, orbit } = this.#goal;
+    this.#camera.position.setFromSpherical(orbit).multiplyScalar(1.8).add(target);
+    this.#controls.target.copy(target);
     this.#renderer.setAnimationLoop((time) => this.#frame(time));
   }
 
@@ -183,42 +197,67 @@ export class Stage {
 
   // ---------------------------------------------------------------- camera
 
-  focus(mode: CameraMode, player?: string): void {
-    this.#mode = mode;
-    if (player !== undefined) this.#current = player;
-    this.#aim();
+  /** The player whose turn it is: a halo marks their piece. */
+  setCurrent(id: string | null): void {
+    this.#current = id;
   }
 
-  get isFree(): boolean {
-    return this.#free;
+  /** Back to the viewer's piece, in the middle of the picture. */
+  watchMine(): void {
+    this.#film({ kind: 'mine' });
   }
 
-  recentre(): void {
+  watchBoard(): void {
+    this.#film({ kind: 'board' });
+  }
+
+  /** From above, over a space. */
+  watchSpace(space: number): void {
+    this.#film({ kind: 'above', space });
+  }
+
+  #film(shot: Shot): void {
+    this.#shot = shot;
     this.#free = false;
     this.#aim();
   }
 
   #aim(): void {
-    const { position, target } = this.#goal;
-    // A narrow window needs to step back to keep the whole width of the board.
+    const { target, orbit } = this.#goal;
+    // A narrow window needs to step back to keep the same width of the board.
     const back = Math.max(1, 1.35 / this.#camera.aspect);
-    const token = this.#current === null ? undefined : this.#tokens.get(this.#current);
-    if (this.#mode === 'table' || !token || this.#still) {
+    if (this.#shot.kind === 'above') {
+      const { x, z } = pointOn(this.#shot.space);
+      target.set(x, 0, z);
+      // Not quite vertical: straight down, the camera would not know which way is up.
+      orbit.set(19 * back, 0.02, 0);
+      return;
+    }
+    const mine = this.#tokens.get(this.#me);
+    if (this.#shot.kind === 'board' || !mine?.group.visible || this.#still) {
       target.set(0, 0, 1.1);
-      position.set(0, 27.5 * back, 24 * back);
+      orbit.set(36 * back, 0.7, 0);
       return;
     }
-    const angle = sideAngle(sideOf(token.position));
-    const turn = (vector: THREE.Vector3) => vector.applyAxisAngle(THREE.Object3D.DEFAULT_UP, angle);
-    if (this.#mode === 'dice') {
-      target.set(0, 0, 0);
-      turn(position.set(0, 13 * back, 14.5 * back));
-      return;
-    }
-    // Close to the token, but turned toward the middle of the board.
-    const near = token.group.position.clone().setY(0).multiplyScalar(0.62);
-    turn(target.set(0, 0, 0.6)).add(near);
-    turn(position.set(0, 14 * back, 13.5 * back)).add(near);
+    const { x, z } = mine.group.position;
+    target.set(x, 0.4, z);
+    orbit.set(20 * back, 0.74, sideAngle(sideOf(mine.position)));
+  }
+
+  /** Turns around the target rather than cutting through the board. */
+  #follow(delta: number): void {
+    const { target, orbit } = this.#goal;
+    const now = this.#controls.target;
+    const offset = this.#camera.position.clone().sub(now);
+    const place = new THREE.Spherical().setFromVector3(offset);
+    const slow = 1 - Math.exp(-delta * 2.8);
+    const turn = orbit.theta - place.theta;
+    place.theta += Math.atan2(Math.sin(turn), Math.cos(turn)) * slow;
+    place.phi += (orbit.phi - place.phi) * slow;
+    place.radius += (orbit.radius - place.radius) * slow;
+    place.makeSafe();
+    now.lerp(target, 1 - Math.exp(-delta * 5));
+    this.#camera.position.setFromSpherical(place).add(now);
   }
 
   #resize(): void {
@@ -246,12 +285,8 @@ export class Stage {
       this.#tweens.delete(tween);
       tween.resolve();
     }
-    if (this.#mode === 'token') this.#aim();
-    if (!this.#free) {
-      const follow = 1 - Math.exp(-delta * 2.6);
-      this.#camera.position.lerp(this.#goal.position, follow);
-      this.#controls.target.lerp(this.#goal.target, follow);
-    }
+    if (this.#shot.kind === 'mine') this.#aim();
+    if (!this.#free) this.#follow(delta);
     this.#controls.update();
 
     const pulse = 0.5 + 0.5 * Math.sin(time / 260);
@@ -388,7 +423,7 @@ export class Stage {
     frame.position.y = -0.64;
     frame.castShadow = frame.receiveShadow = true;
     this.#scene.add(top, frame);
-    this.#addDecks();
+    this.#addDecks(board.palette !== undefined);
 
     const veil = new THREE.MeshBasicMaterial({
       map: mortgageTexture(),
@@ -419,8 +454,8 @@ export class Stage {
     }
   }
 
-  /** The two piles of cards, in the middle. */
-  #addDecks(): void {
+  /** The two piles of cards: on their printed places, or loosely laid under the title. */
+  #addDecks(printed: boolean): void {
     for (const [x, z, color, mark] of [
       [-5.9, -6.3, '#e2603c', '?'],
       [5.9, -6.3, '#3d6fb5', '€'],
@@ -434,7 +469,7 @@ export class Stage {
       context.lineWidth = 8;
       context.strokeRect(18, 18, 348, 220);
       context.fillStyle = '#ffe3a8';
-      context.font = `150px 'Sniglet', system-ui, sans-serif`;
+      context.font = `bold 150px ${BOARD_FONT}`;
       context.textAlign = 'center';
       context.fillText(mark, 192, 180);
       const back = new THREE.CanvasTexture(canvas);
@@ -450,8 +485,14 @@ export class Stage {
         side,
         side,
       ]);
-      pile.position.set(x, 0.21, z);
-      pile.rotation.y = x < 0 ? 0.35 : -0.35;
+      if (printed) {
+        const place = mark === '?' ? DECK_PLACE : -DECK_PLACE;
+        pile.position.set(place, 0.21, place);
+        pile.rotation.y = Math.PI / 4;
+      } else {
+        pile.position.set(x, 0.21, z);
+        pile.rotation.y = x < 0 ? 0.35 : -0.35;
+      }
       pile.castShadow = pile.receiveShadow = true;
       this.#scene.add(pile);
     }
@@ -532,7 +573,6 @@ export class Stage {
   async walk(id: string, from: number, steps: number): Promise<void> {
     const token = this.#tokens.get(id);
     if (!token) return;
-    this.focus('token', id);
     const direction = Math.sign(steps);
     const count = Math.abs(steps);
     const duration = Math.max(105, 210 - count * 5);
@@ -563,7 +603,6 @@ export class Stage {
   async arrest(id: string, jail: number): Promise<void> {
     const token = this.#tokens.get(id);
     if (!token) return;
-    this.focus('table', id);
     const start = token.group.position.clone();
     const end = tokenPoint(jail, token.spot, true);
     const angle = token.group.rotation.y;
@@ -584,7 +623,6 @@ export class Stage {
   async remove(id: string): Promise<void> {
     const token = this.#tokens.get(id);
     if (!token) return;
-    this.focus('token', id);
     const x = token.group.position.x;
     await this.#tween(1100, (t) => {
       token.group.position.x = x + Math.sin(t * 40) * 0.06 * (1 - t);
@@ -597,24 +635,29 @@ export class Stage {
 
   // ---------------------------------------------------------------- dice
 
-  /** Throws the dice from the side of the player; they stop on the given values. */
+  /**
+   * Throws the dice from the side of the player; they stop on the given values. They land
+   * between the viewer's piece and the middle, where the viewer is looking.
+   */
   async roll(id: string, values: readonly [number, number]): Promise<void> {
-    this.focus('dice', id);
     const side = sideOf(this.#tokens.get(id)?.position ?? 0);
     const angle = sideAngle(side);
     const up = THREE.Object3D.DEFAULT_UP;
+    const mine = this.#tokens.get(this.#me)?.group;
+    const landing = new THREE.Vector3();
+    if (mine?.visible && !this.#still) landing.copy(mine.position).setY(0).multiplyScalar(0.28);
     const throws = this.#dice.map((die, i) => {
       const spread = i === 0 ? -1 : 1;
       const end = new THREE.Vector3(
         spread * (0.95 + Math.random() * 0.8),
         0,
         -0.6 + Math.random() * 1.8,
-      ).applyAxisAngle(up, angle);
-      const start = new THREE.Vector3(
-        spread * 1.6 + (Math.random() - 0.5) * 2,
-        0,
-        10,
-      ).applyAxisAngle(up, angle);
+      )
+        .applyAxisAngle(up, angle)
+        .add(landing);
+      const start = new THREE.Vector3(spread * 1.6 + (Math.random() - 0.5) * 2, 0, 10)
+        .applyAxisAngle(up, angle)
+        .add(landing);
       const final = dieOrientation(values[i]!, angle + (Math.random() - 0.5) * 1.3);
       // Rolls forward, around the axis across its path, with some disorder.
       const axis = new THREE.Vector3(-1, (Math.random() - 0.5) * 0.7, (Math.random() - 0.5) * 0.7)
@@ -696,7 +739,7 @@ export class Stage {
     const canvas = document.createElement('canvas');
     [canvas.width, canvas.height] = [512, 160];
     const context = canvas.getContext('2d')!;
-    context.font = `104px 'Sniglet', system-ui, sans-serif`;
+    context.font = `bold 104px ${BOARD_FONT}`;
     context.textAlign = 'center';
     context.lineWidth = 18;
     context.lineJoin = 'round';
@@ -782,7 +825,7 @@ function mortgageTexture(): THREE.CanvasTexture {
   context.strokeStyle = context.fillStyle = '#ff9d8c';
   context.lineWidth = 7;
   context.strokeRect(-165, -38, 330, 76);
-  context.font = `44px 'Sniglet', system-ui, sans-serif`;
+  context.font = `bold 44px ${BOARD_FONT}`;
   context.textAlign = 'center';
   context.fillText('HYPOTHÈQUE', 0, 16);
   const texture = new THREE.CanvasTexture(canvas);

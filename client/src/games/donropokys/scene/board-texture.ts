@@ -1,5 +1,5 @@
 import type { PublicBoard, Space } from '@mini-jeux/shared/games/donropokys-board';
-import { BAR_DEPTH, CELL_DEPTH, CELL_WIDTH, HALF } from './layout.ts';
+import { BAR_DEPTH, CELL_DEPTH, CELL_WIDTH, DECK_PLACE, HALF } from './layout.ts';
 
 // The printed board: one canvas for the colours, one for the gilding (metalness and roughness).
 // Everything is drawn here, in board units: no image file.
@@ -11,7 +11,8 @@ const NIGHT = '#1d2340';
 
 type Context = CanvasRenderingContext2D;
 
-const FONT = "'Sniglet', system-ui, sans-serif";
+/** Set in bold everywhere, to be read from afar. */
+export const BOARD_FONT = "'Donropokys', system-ui, sans-serif";
 
 interface Layers {
   color: HTMLCanvasElement;
@@ -20,7 +21,7 @@ interface Layers {
 }
 
 export async function drawBoard(board: PublicBoard, size: number): Promise<Layers> {
-  await document.fonts.load(`40px 'Sniglet'`).catch(() => {});
+  await document.fonts.load(`bold 40px 'Donropokys'`).catch(() => {});
   const color = canvasOf(size);
   const shine = canvasOf(size / 2);
   paint(color, (context) => paintBoard(context, board, 'color'));
@@ -51,7 +52,8 @@ const GOLD_SHINE = 'rgb(0 70 235)';
 
 function paintBoard(context: Context, board: PublicBoard, layer: Layer): void {
   const color = layer === 'color';
-  context.fillStyle = color ? PAPER : PAPER_SHINE;
+  const { palette } = board;
+  context.fillStyle = color ? (palette?.paper ?? PAPER) : PAPER_SHINE;
   context.fillRect(-HALF, -HALF, 2 * HALF, 2 * HALF);
   if (color) speckle(context);
   paintCentre(context, board, layer);
@@ -65,7 +67,8 @@ function paintBoard(context: Context, board: PublicBoard, layer: Layer): void {
       context.save();
       context.translate(left + width / 2, HALF - CELL_DEPTH / 2);
       if (color) paintSpace(context, board, board.spaces[index]!, width);
-      context.strokeStyle = color ? GOLD : GOLD_SHINE;
+      if (palette) context.strokeStyle = color ? palette.ink : PAPER_SHINE;
+      else context.strokeStyle = color ? GOLD : GOLD_SHINE;
       context.lineWidth = 0.055;
       context.strokeRect(-width / 2, -CELL_DEPTH / 2, width, CELL_DEPTH);
       context.restore();
@@ -93,6 +96,11 @@ function paintCentre(context: Context, board: PublicBoard, layer: Layer): void {
   context.beginPath();
   context.rect(-inner, -inner, 2 * inner, 2 * inner);
   context.clip();
+  if (board.palette) {
+    if (color) paintPlainCentre(context, board, board.palette);
+    context.restore();
+    return;
+  }
   if (color) {
     const sky = context.createRadialGradient(0, inner * 0.55, 1, 0, inner * 0.4, inner * 1.9);
     sky.addColorStop(0, '#f3a552');
@@ -115,7 +123,7 @@ function paintCentre(context: Context, board: PublicBoard, layer: Layer): void {
   }
   paintSun(context, color);
   paintRooftops(context, color, inner);
-  paintTitle(context, board.title, color);
+  paintTitle(context, board.title.toUpperCase(), color);
   context.strokeStyle = color ? GOLD : GOLD_SHINE;
   for (const [inset, width] of [
     [0.32, 0.07],
@@ -124,6 +132,41 @@ function paintCentre(context: Context, board: PublicBoard, layer: Layer): void {
     context.lineWidth = width;
     context.strokeRect(-inner + inset, -inner + inset, 2 * (inner - inset), 2 * (inner - inset));
   }
+  context.restore();
+}
+
+/** Printed board: the title on a flat colour, and the places of the two decks. */
+function paintPlainCentre(
+  context: Context,
+  board: PublicBoard,
+  palette: NonNullable<PublicBoard['palette']>,
+): void {
+  for (const [deck, side] of [
+    ['chest', -1],
+    ['chance', 1],
+  ] as const) {
+    context.save();
+    context.translate(side * DECK_PLACE, side * DECK_PLACE);
+    context.rotate(-Math.PI / 4);
+    context.strokeStyle = palette.ink;
+    context.lineWidth = 0.06;
+    context.setLineDash([0.28, 0.24]);
+    context.strokeRect(-2.1, -1.35, 4.2, 2.7);
+    context.setLineDash([]);
+    context.fillStyle = palette.ink;
+    label(context, board.decks[deck].name, 1.85, 6, 0.42);
+    context.restore();
+  }
+  context.save();
+  context.rotate(-Math.PI / 4);
+  context.textBaseline = 'middle';
+  context.font = `bold 2.4px ${BOARD_FONT}`;
+  const size = 2.4 * Math.min(1, 13.5 / context.measureText(board.title.toUpperCase()).width);
+  context.font = `bold ${size}px ${BOARD_FONT}`;
+  context.fillStyle = palette.title;
+  context.fillText(board.title.toUpperCase(), 0, 0);
+  const width = context.measureText(board.title.toUpperCase()).width;
+  for (const y of [-1, 1]) context.fillRect(-width / 2, y * size * 0.72 - 0.05, width, 0.1);
   context.restore();
 }
 
@@ -187,9 +230,9 @@ function paintTitle(context: Context, title: string, color: boolean): void {
   context.save();
   context.textBaseline = 'middle';
   let size = 2.7;
-  context.font = `${size}px ${FONT}`;
+  context.font = `bold ${size}px ${BOARD_FONT}`;
   size *= Math.min(1, 15.2 / context.measureText(title).width);
-  context.font = `${size}px ${FONT}`;
+  context.font = `bold ${size}px ${BOARD_FONT}`;
   if (color) {
     context.lineWidth = 0.5;
     context.strokeStyle = '#1a1030';
@@ -245,7 +288,7 @@ function paintSpace(context: Context, board: PublicBoard, space: Space, width: n
 
 function price(context: Context, text: string): void {
   context.fillStyle = '#7a4a1c';
-  context.font = `0.31px ${FONT}`;
+  context.font = `bold 0.31px ${BOARD_FONT}`;
   context.fillText(text, 0, CELL_DEPTH / 2 - 0.16);
 }
 
@@ -254,7 +297,7 @@ function label(context: Context, text: string, y: number, width: number, size: n
   let lines: string[];
   let fitted = size;
   for (;;) {
-    context.font = `${fitted}px ${FONT}`;
+    context.font = `bold ${fitted}px ${BOARD_FONT}`;
     lines = [];
     // Long names also break after a hyphen.
     for (const word of text.split(/ |(?<=-)/)) {
@@ -318,14 +361,14 @@ function drawCoins(context: Context): void {
     context.fillStyle = '#f3bd52';
     dot(context, x, y, 0.36);
     context.fillStyle = '#b9751f';
-    context.font = `0.44px ${FONT}`;
+    context.font = `bold 0.44px ${BOARD_FONT}`;
     context.fillText('€', x, y + 0.16);
   }
 }
 
 function drawQuestion(context: Context): void {
   context.fillStyle = '#e2603c';
-  context.font = `1.75px ${FONT}`;
+  context.font = `bold 1.75px ${BOARD_FONT}`;
   context.fillText('?', 0, 0.72);
 }
 
@@ -351,11 +394,11 @@ function drawPiggy(context: Context): void {
 
 const CORNERS = {
   go(context: Context, name: string, board: PublicBoard) {
-    backdrop(context, '#cfe8c8');
+    backdrop(context, board.palette?.paper ?? '#cfe8c8');
     diagonal(context, () => {
       context.fillStyle = '#2f7d46';
       label(context, name.toUpperCase(), -0.35, 3, 0.68);
-      context.font = `0.27px ${FONT}`;
+      context.font = `bold 0.27px ${BOARD_FONT}`;
       context.fillStyle = INK;
       context.fillText(`+ ${board.salary} ${board.currency}`, 0, 0.02);
       context.fillStyle = '#e2603c';
@@ -375,8 +418,8 @@ const CORNERS = {
       context.fill();
     });
   },
-  jail(context: Context, name: string) {
-    backdrop(context, '#dfe3ea');
+  jail(context: Context, name: string, board: PublicBoard) {
+    backdrop(context, board.palette?.paper ?? '#dfe3ea');
     // The cell, on the inner corner; the rest is for the visitors.
     context.fillStyle = '#7d8798';
     context.fillRect(-0.6, -1.6, 2.2, 2.2);
@@ -389,12 +432,12 @@ const CORNERS = {
     label(context, name, 1.02, 2.9, 0.38);
     context.save();
     context.rotate(Math.PI / 2);
-    context.font = `0.27px ${FONT}`;
+    context.font = `bold 0.27px ${BOARD_FONT}`;
     context.fillText('Simple visite', -0.4, 1.1);
     context.restore();
   },
-  parking(context: Context, name: string) {
-    backdrop(context, '#cde7d3');
+  parking(context: Context, name: string, board: PublicBoard) {
+    backdrop(context, board.palette?.paper ?? '#cde7d3');
     context.fillStyle = '#4b8f58';
     dot(context, 0, -0.45, 0.62);
     dot(context, -0.42, -0.1, 0.46);
@@ -407,8 +450,8 @@ const CORNERS = {
     context.fillStyle = INK;
     label(context, name, 1.15, 2.9, 0.4);
   },
-  police(context: Context, name: string) {
-    backdrop(context, '#cdd8f2');
+  police(context: Context, name: string, board: PublicBoard) {
+    backdrop(context, board.palette?.paper ?? '#cdd8f2');
     context.fillStyle = '#28407e';
     context.beginPath();
     context.ellipse(0, -0.45, 0.95, 0.5, 0, Math.PI, 0);

@@ -15,9 +15,15 @@ import * as rules from './rules.ts';
 type Settings = Partial<SettingsOf<DonropokysContract>>;
 
 const PLAYERS = ['ann', 'bob', 'cat', 'dan', 'eve', 'fay'];
-const start = (settings: Settings = {}, count = 3, seed = 1) =>
+const open = (settings: Settings = {}, count = 3, seed = 1) =>
   createHarness(donropokysGame, { players: PLAYERS.slice(0, count), settings, seed });
-type Game = ReturnType<typeof start>;
+type Game = ReturnType<typeof open>;
+/** A game whose playing order is already drawn. */
+function start(settings: Settings = {}, count = 3, seed = 1): Game {
+  const game = open(settings, count, seed);
+  while (game.state.step === 'order') game.skip();
+  return game;
+}
 
 const turnOf = (game: Game) => rules.currentOf(game.state).id;
 const otherThan = (game: Game, id: string) => game.state.players.find((p) => p.id !== id)!.id;
@@ -27,6 +33,33 @@ function atStation(game: Game) {
   game.state.step = 'buy';
   return turnOf(game);
 }
+
+describe('playing order', () => {
+  it('is drawn by everybody, each at their own time, then the best starts', () => {
+    const game = open();
+    expect(game.act('ann', 'endTurn')).toEqual({ ok: false, error: 'NOT_NOW' });
+    let rolls = 0;
+    while (game.state.step === 'order') {
+      const [id] = rules.orderWaiting(game.state);
+      expect(game.act(id!, 'roll')).toEqual({ ok: true });
+      rolls++;
+      if (game.state.step === 'order' && !rules.orderWaiting(game.state).includes(id!)) {
+        expect(game.act(id!, 'roll')).toEqual({ ok: false, error: 'NOT_NOW' });
+      }
+    }
+    expect(rolls).toBeGreaterThanOrEqual(3);
+    const totals = game.state.players.map((player) => player.orderRolls[0]!);
+    expect(totals).toEqual(totals.toSorted((a, b) => b - a));
+  });
+
+  it('does not wait for someone absent', () => {
+    const game = open();
+    for (const id of ['ann', 'bob', 'cat']) game.disconnect(id);
+    game.advance(60_000);
+    for (let i = 0; i < 10 && game.state.step === 'order'; i++) game.advance(ABSENT_MS);
+    expect(game.state.step).not.toBe('order');
+  });
+});
 
 describe('actions', () => {
   it('are refused out of turn, or at the wrong step', () => {
@@ -64,15 +97,41 @@ describe('actions', () => {
     expect(game.state.deeds[5]!.owner).toBe(rival);
   });
 
-  it('refuse to spend during an auction, which would leave the bid uncovered', () => {
+  it('manage properties and propose trades only during one’s own turn', () => {
+    const game = start();
+    const me = turnOf(game);
+    const other = otherThan(game, me);
+    Object.assign(game.state.deeds[5]!, { owner: other });
+    Object.assign(game.state.deeds[15]!, { owner: me });
+    const offer = {
+      give: { cash: 10, spaces: [], jailCards: 0 },
+      want: { cash: 0, spaces: [], jailCards: 0 },
+    };
+    const refused = { ok: false, error: 'NOT_YOUR_TURN' };
+    expect(game.act(other, 'mortgage', { space: 5 })).toEqual(refused);
+    expect(game.act(other, 'propose', { ...offer, to: me })).toEqual(refused);
+    expect(game.view(other)).toMatchObject({ canManage: false, manage: { mortgage: [] } });
+    expect(game.act(me, 'mortgage', { space: 15 })).toEqual({ ok: true });
+    expect(game.act(me, 'propose', { ...offer, to: other })).toEqual({ ok: true });
+    // The offer does not outlive the turn.
+    game.state.step = 'end';
+    game.act(me, 'endTurn');
+    expect(game.state.trades).toEqual([]);
+  });
+
+  it('leave properties alone during an auction', () => {
     const game = start();
     const me = atStation(game);
     const rival = otherThan(game, me);
     const [first, second] = groupSpaces(game.state.board, 'brown');
     for (const index of [first!, second!]) game.state.deeds[index]!.owner = rival;
     game.act(me, 'decline');
-    expect(game.act(rival, 'build', { space: first })).toEqual({ ok: false, error: 'NOT_NOW' });
-    expect(game.act(rival, 'mortgage', { space: first })).toEqual({ ok: true });
+    for (const [id, error] of [
+      [rival, 'NOT_YOUR_TURN'],
+      [me, 'NOT_NOW'],
+    ] as const) {
+      expect(game.act(id, 'build', { space: first })).toEqual({ ok: false, error });
+    }
   });
 
   it('skip the auction without the option', () => {
@@ -156,10 +215,8 @@ describe('absent players', () => {
     const me = turnOf(game);
     game.state.card = { deck: 'chance', index: game.state.decks.chance.shift()! };
     game.state.step = 'card';
-    // Any action of the table arms the timer of the state it finds.
-    game.act(otherThan(game, me), 'mortgage', { space: 1 });
-    game.state.deeds[1]!.owner = otherThan(game, me);
-    game.act(otherThan(game, me), 'mortgage', { space: 1 });
+    // Any change at the table arms the timer of the state it finds.
+    game.disconnect(otherThan(game, me));
     game.advance(CARD_MS);
     expect(game.state.card).toBeNull();
   });
@@ -233,8 +290,12 @@ function botMove(game: Game, random: ReturnType<typeof seededRandom>): void {
     if (!result.ok) throw new Error(`${type} refused: ${result.error}`);
   };
 
-  if (chance(12)) {
-    const [from, to] = random.shuffle(rules.alive(state)) as [rules.PlayerState, rules.PlayerState];
+  if (state.step === 'order') {
+    return accepted(random.pick(rules.orderWaiting(state)), 'roll');
+  }
+  if (chance(12) && rules.canManage(state, rules.currentOf(state).id)) {
+    const from = rules.currentOf(state);
+    const to = random.pick(rules.alive(state).filter((player) => player !== from));
     const pick = (id: string) =>
       state.deeds.flatMap((d, i) => (d?.owner === id && chance(25) ? [i] : [])).slice(0, 3);
     game.act(from.id, 'propose', {
@@ -289,7 +350,7 @@ function botMove(game: Game, random: ReturnType<typeof seededRandom>): void {
 
 function simulate(seed: number, absences: boolean) {
   const random = seededRandom(seed * 7919);
-  const game = start(
+  const game = open(
     {
       end: random.pick(['last', 'rounds-15', 'rounds-30', 'time-30'] as const),
       auctions: random.int(2) === 0,

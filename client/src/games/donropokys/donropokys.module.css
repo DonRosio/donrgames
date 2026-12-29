@@ -5,6 +5,10 @@
   inset: 0;
   overflow: hidden;
   background: #2a1a2c;
+  font-family: var(--font-rounded);
+
+  --font-rounded: 'Donropokys', system-ui, sans-serif;
+  --font-title: var(--font-rounded);
 }
 
 .scene {

@@ -70,3 +70,33 @@ export function spaceAt(point: Point): number | null {
   }
   return null;
 }
+
+/** On a printed board, the piles of cards lie across two opposite corners, this far away. */
+export const DECK_PLACE = 5.3;
+
+export type Direction = 'up' | 'down' | 'left' | 'right';
+const VECTORS: Record<Direction, Point> = {
+  up: { x: 0, z: -1 },
+  down: { x: 0, z: 1 },
+  left: { x: -1, z: 0 },
+  right: { x: 1, z: 0 },
+};
+
+/**
+ * Space reached with an arrow key, the board seen from above: the next one that way along the
+ * edge, or the one facing it across the board. Stays in place when there is nothing that way.
+ */
+export function neighbour(index: number, direction: Direction): number {
+  const { x, z } = VECTORS[direction];
+  const from = pointOn(index);
+  const leads = (to: number) => {
+    const point = pointOn(to);
+    const [dx, dz] = [point.x - from.x, point.z - from.z];
+    return dx * x + dz * z > 0.7 * Math.hypot(dx, dz);
+  };
+  const next = [index + 1, index - 1 + BOARD_SIZE].map((i) => i % BOARD_SIZE).find(leads);
+  if (next !== undefined) return next;
+  const horizontal = sideOf(index) % 2 === 0;
+  const across = ((horizontal ? 30 : 50) - index + BOARD_SIZE) % BOARD_SIZE;
+  return leads(across) ? across : index;
+}

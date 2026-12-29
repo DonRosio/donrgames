@@ -58,6 +58,8 @@ export interface Board {
   salary: number;
   bail: number;
   groups: Record<string, { name: string; color: string }>;
+  /** Plain printed board in these colours; without it, the sunset over Paris. */
+  palette?: { paper: string; ink: string; title: string } | undefined;
   spaces: Space[];
   /** Rent of a station, by number of stations its owner has. */
   stationRents: number[];

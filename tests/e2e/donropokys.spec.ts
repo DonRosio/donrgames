@@ -73,7 +73,21 @@ test('Donropokys: the password, a few turns on the 3D board, a trade and the ran
     await expect(page.getByText('La 3D ne démarre pas')).toHaveCount(0);
   }
 
-  // Until both have rolled, and somebody bought something.
+  // The view from above, then from space to space with the arrows (Start is in the corner).
+  const space = alice.page.getByRole('region', { name: 'Case' });
+  await alice.page.keyboard.press('r');
+  await expect(space).toContainText('Départ');
+  await alice.page.keyboard.press('ArrowLeft');
+  await expect(space).toBeVisible();
+  await expect(space).not.toContainText('Départ');
+  await alice.page.keyboard.press('r');
+  await expect(space).toHaveCount(0);
+
+  // The dice decide who starts; no trade before that.
+  await expect(alice.page.getByText('Qui commence ?').first()).toBeVisible();
+  await expect(alice.page.getByRole('button', { name: 'Échanger' })).toHaveCount(0);
+
+  // Until both have rolled for their turn too, and somebody bought something.
   const used: Record<string, string[]> = { Alice: [], Bob: [] };
   const count = (name: string, label: string) =>
     used[name]!.filter((other) => other.startsWith(label)).length;
@@ -85,14 +99,25 @@ test('Donropokys: the password, a few turns on the 3D board, a trade and the ran
           if (label) used[player.name]!.push(label);
         }
         const bought = count('Alice', 'Acheter') + count('Bob', 'Acheter');
-        return bought > 0 && count('Alice', 'Lancer') > 0 && count('Bob', 'Lancer') > 0;
+        return bought > 0 && count('Alice', 'Lancer') > 1 && count('Bob', 'Lancer') > 1;
       },
       { timeout: 120_000, intervals: [300] },
     )
     .toBe(true);
 
-  // A trade: Alice gives 25 €, for nothing.
-  await alice.page.getByRole('button', { name: 'Échanger' }).click();
+  // A trade, possible only during one's own turn: Alice gives 25 €, for nothing.
+  const trade = alice.page.getByRole('button', { name: 'Échanger' });
+  await expect
+    .poll(
+      async () => {
+        if (await trade.isVisible()) return true;
+        for (const player of players) await playOnce(player);
+        return false;
+      },
+      { timeout: 60_000, intervals: [300] },
+    )
+    .toBe(true);
+  await trade.click();
   await alice.page
     .getByRole('group', { name: 'Tu donnes' })
     .getByLabel(/^Argent/)

@@ -23,32 +23,40 @@ function sync(state: TableState, ctx: Ctx): void {
   if (state.auction) ctx.schedule('auction', Math.max(0, state.auction.endsAt - ctx.now()));
   else ctx.cancel('auction');
 
-  const awaited = rules.awaitedPlayer(state);
-  if (awaited !== null && !ctx.players.awaited().includes(awaited)) {
-    ctx.schedule('absent', ABSENT_MS);
-  } else {
-    ctx.cancel('absent');
-  }
-  if (state.card && awaited !== null) ctx.schedule('card', CARD_MS);
+  if (absentees(state, ctx).length > 0) ctx.schedule('absent', ABSENT_MS);
+  else ctx.cancel('absent');
+  if (state.card) ctx.schedule('card', CARD_MS);
   else ctx.cancel('card');
 }
 
+/** Players the game is waiting for, who are not there any more. */
+const absentees = (state: TableState, ctx: Ctx) =>
+  rules.awaitedPlayers(state).filter((id) => !ctx.players.awaited().includes(id));
+
 /** The sender must be the current player, at one of these steps, and nobody in debt. */
 function checkTurn(state: TableState, ctx: Ctx, from: string, ...steps: TableState['step'][]) {
+  if (state.step === 'order') ctx.reject('NOT_NOW');
   if (rules.currentOf(state).id !== from) ctx.reject('NOT_YOUR_TURN');
   if (state.debts.length > 0) ctx.reject('DEBT_FIRST');
   if (!steps.includes(state.step)) ctx.reject('NOT_NOW');
 }
 
-/** Buildings and mortgages: any time for the players still in the game. */
+function checkManage(state: TableState, ctx: Ctx, from: string): void {
+  if (rules.canManage(state, from)) return;
+  if (state.step === 'order') ctx.reject('NOT_NOW');
+  if (state.debts.length > 0) ctx.reject('DEBT_FIRST');
+  ctx.reject(rules.currentOf(state).id === from ? 'NOT_NOW' : 'NOT_YOUR_TURN');
+}
+
+/** Buildings and mortgages. */
 function checkOwner(state: TableState, ctx: Ctx, from: string, space: number): void {
+  checkManage(state, ctx, from);
   if (state.deeds[space]?.owner !== from) ctx.reject('NOT_YOURS');
 }
 
-/** Spending is closed to a debtor, and during an auction (a bid must stay covered). */
+/** Spending is closed to a debtor. */
 function checkSpending(state: TableState, ctx: Ctx, from: string, cost: number): void {
   if (rules.debtOf(state, from) > 0) ctx.reject('DEBT_FIRST');
-  if (state.auction) ctx.reject('NOT_NOW');
   if (rules.playerOf(state, from).cash < cost) ctx.reject('NOT_ENOUGH_CASH');
 }
 
@@ -88,12 +96,14 @@ export const donropokysGame = defineGame({
         'finish',
       ],
       next: ['over'],
-      enter(state, ctx) {
-        rules.beginTurn(state);
-        sync(state, ctx);
-      },
+      enter: sync,
       on: {
         roll(state, ctx, from) {
+          if (state.step === 'order') {
+            if (!rules.orderWaiting(state).includes(from)) ctx.reject('NOT_NOW');
+            rules.rollForOrder(state, ctx, from);
+            return sync(state, ctx);
+          }
           checkTurn(state, ctx, from, 'roll');
           rules.roll(state, ctx);
           sync(state, ctx);
@@ -190,6 +200,7 @@ export const donropokysGame = defineGame({
           sync(state, ctx);
         },
         propose(state, ctx, from, { to, give, want }) {
+          checkManage(state, ctx, from);
           const trade = { from, to, give, want };
           if (!rules.isValidTrade(state, trade)) ctx.reject('BAD_TRADE');
           // One offer at a time: a new one replaces the previous one.
@@ -220,7 +231,7 @@ export const donropokysGame = defineGame({
       timer(state, ctx, id) {
         if (id === 'auction') rules.closeAuction(state, ctx);
         if (id === 'card' && state.card) rules.resolveCard(state, ctx);
-        if (id === 'absent') rules.autoStep(state, ctx);
+        if (id === 'absent') rules.autoStep(state, ctx, absentees(state, ctx));
         sync(state, ctx);
       },
     },
@@ -246,6 +257,7 @@ export const donropokysGame = defineGame({
       options,
       players: state.players.map((player) => ({
         id: player.id,
+        seat: player.seat,
         nickname: ctx.players.get(player.id)?.nickname ?? '?',
         cash: player.cash,
         position: player.position,
@@ -269,6 +281,14 @@ export const donropokysGame = defineGame({
       ...table,
       phase: 'playing',
       step: state.step,
+      order:
+        state.step === 'order'
+          ? {
+              rolls: Object.fromEntries(state.players.map((p) => [p.id, p.orderRolls])),
+              waiting: rules.orderWaiting(state),
+            }
+          : null,
+      canManage: rules.canManage(state, viewer),
       again: state.again,
       card: card && { deck: card.deck, text: rules.cardOf(state, card).text },
       auction: auction && { ...auction, passed: [...auction.passed] },

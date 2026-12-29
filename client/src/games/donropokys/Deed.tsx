@@ -107,13 +107,13 @@ function aboutSpace(view: DonropokysView, index: number): string {
         ? `${money(board.salary)} au passage, ${money(board.salary * 2)} en tombant pile dessus.`
         : `${money(board.salary)} à chaque passage.`;
     case 'jail':
-      return `En simple visite, rien ne se passe. En garde à vue : un double, ${money(board.bail)} de caution ou une carte pour sortir.`;
+      return `En simple visite, rien ne se passe. En prison : un double, ${money(board.bail)} de caution ou une carte pour sortir.`;
     case 'parking':
       return options.parkingPot
         ? `Celui qui s’y arrête ramasse la cagnotte : ${money(pot)}.`
         : 'Une pause au soleil. Rien ne se passe.';
     case 'police':
-      return 'Direction la garde à vue, sans passer par la case départ.';
+      return 'Direction la prison, sans passer par la case départ.';
     case 'tax':
       return `À payer en s’y arrêtant : ${money(space.amount)}.`;
     case 'card':

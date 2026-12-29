@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import type { DonropokysContract, DonropokysView } from '@mini-jeux/shared/games/donropokys';
 import type { ActionTypeOf, PayloadOf } from '@mini-jeux/shared';
 import { isProperty } from '@mini-jeux/shared/games/donropokys-board';
@@ -11,7 +18,9 @@ import { Offers, SpaceName, TradeForm } from './Trades.tsx';
 import { AuctionPanel, DrawnCard, TurnBar, useSecondsLeft } from './TurnBar.tsx';
 import { colorVars } from './css-vars.ts';
 import type { Director, Shown } from './director.ts';
-import { formatMoney, lookOf, nameOf } from './look.ts';
+import { formatMoney, lookOf, nameOf, turnOf } from './look.ts';
+import { neighbour } from './scene/layout.ts';
+import type { Direction } from './scene/layout.ts';
 import type { Stage } from './scene/stage.ts';
 import { setSoundEnabled, useSoundEnabled } from './sounds.ts';
 import styles from './donropokys.module.css';
@@ -34,6 +43,13 @@ interface Table {
 }
 
 const nothing = () => () => {};
+
+const ARROWS: Record<string, Direction> = {
+  ArrowUp: 'up',
+  ArrowDown: 'down',
+  ArrowLeft: 'left',
+  ArrowRight: 'right',
+};
 
 function hasWebGL(): boolean {
   try {
@@ -58,6 +74,8 @@ export function TableScreen({
   const [failed, setFailed] = useState<'webgl' | 'loading' | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [panel, setPanel] = useState<Panel>(null);
+  /** Space under the camera in the view from above, null in the normal view. */
+  const [above, setAbove] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState<'bankrupt' | 'finish' | null>(null);
   const [journalOpen, setJournalOpen] = useState(() => window.innerWidth > 1100);
@@ -70,9 +88,20 @@ export function TableScreen({
       .then(([{ Stage }, { Director }]) => {
         if (gone || !canvas.current) return;
         const start = latest.current;
-        const tokens = start.players.map(({ id }) => ({ id, color: lookOf(start, id).color }));
-        const stage = new Stage(canvas.current, start.board, tokens);
-        stage.onPick = (index) => setPanel(index === null ? null : { kind: 'space', index });
+        const tokens = start.players.map(({ id, seat }) => ({
+          id,
+          seat,
+          color: lookOf(start, id).color,
+        }));
+        const stage = new Stage(canvas.current, start.board, tokens, me.id);
+        stage.onPick = (index) => {
+          setPanel(index === null ? null : { kind: 'space', index });
+          if (index === null) return;
+          setAbove((current) => {
+            if (current !== null) stage.watchSpace(index);
+            return current === null ? null : index;
+          });
+        };
         created = { stage, director: new Director(stage, start) };
         created.director.update(latest.current);
         setTable(created);
@@ -87,7 +116,7 @@ export function TableScreen({
       created?.director.stop();
       created?.stage.dispose();
     };
-  }, [attempt]);
+  }, [attempt, me.id]);
 
   useEffect(() => {
     latest.current = view;
@@ -96,7 +125,7 @@ export function TableScreen({
 
   const fallback: Shown = {
     cash: Object.fromEntries(view.players.map((player) => [player.id, player.cash])),
-    current: view.current,
+    ...turnOf(view),
     busy: false,
     journal: [],
   };
@@ -108,11 +137,16 @@ export function TableScreen({
   const run: TableAct = useCallback(
     async (type, payload) => {
       void resumeAudio();
+      if (type === 'roll') {
+        // Back to one's own piece, where the dice fall.
+        setAbove(null);
+        table?.stage.watchMine();
+      }
       const result = await act(type, payload);
       setError(result.ok ? null : result.message);
       return result.ok;
     },
-    [act],
+    [act, table],
   );
   useEffect(() => {
     if (error === null) return;
@@ -123,6 +157,9 @@ export function TableScreen({
   const playing = view.phase === 'playing' ? view : null;
   const self = view.players.find((player) => player.id === me.id);
   const active = playing !== null && self !== undefined && !self.bankrupt;
+  const canManage = playing?.canManage ?? false;
+  // The turn is over: so is the offer being written.
+  if (panel?.kind === 'trade' && !canManage) setPanel(null);
   const position = view.players.find((player) => player.id === view.current)?.position ?? 0;
   const buying = playing?.step === 'buy' && !shown.busy && playing.debts.length === 0;
 
@@ -137,6 +174,30 @@ export function TableScreen({
   }, [table, panel, view.deeds, buying, position]);
 
   const close = () => setPanel(null);
+
+  /** From above, over a space; null goes back to the viewer's piece. */
+  const lookAt = (index: number | null) => {
+    setAbove(index);
+    setPanel(index === null ? null : { kind: 'space', index });
+    if (index === null) table?.stage.watchMine();
+    else table?.stage.watchSpace(index);
+  };
+  const toggleAbove = () => lookAt(above === null ? (self?.position ?? 0) : null);
+
+  const onKey = useEffectEvent((event: KeyboardEvent) => {
+    if (event.ctrlKey || event.metaKey || event.altKey || asking !== null) return;
+    if (event.target instanceof Element && event.target.closest('input, textarea, select')) return;
+    const direction = ARROWS[event.key];
+    if (event.key.toLowerCase() === 'r' && !event.repeat) toggleAbove();
+    else if (event.key === 'Escape' && above !== null) lookAt(null);
+    else if (direction && above !== null) lookAt(neighbour(above, direction));
+    else return;
+    event.preventDefault();
+  });
+  useEffect(() => {
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   return (
     <div className={styles.table}>
@@ -175,15 +236,23 @@ export function TableScreen({
             setPanel(panel?.kind === 'player' && panel.id === id ? null : { kind: 'player', id })
           }
         />
-        <Status view={view} serverNow={serverNow} />
+        <Status view={view} shown={shown} serverNow={serverNow} />
       </div>
 
-      <Tools table={table} journalOpen={journalOpen} onJournal={() => setJournalOpen((o) => !o)}>
+      <Tools
+        above={above !== null}
+        onAbove={toggleAbove}
+        onMine={() => lookAt(null)}
+        journalOpen={journalOpen}
+        onJournal={() => setJournalOpen((o) => !o)}
+      >
         {active && (
+          <button type="button" onClick={() => setPanel({ kind: 'player', id: me.id })}>
+            Mes biens
+          </button>
+        )}
+        {active && canManage && (
           <>
-            <button type="button" onClick={() => setPanel({ kind: 'player', id: me.id })}>
-              Mes biens
-            </button>
             <button
               type="button"
               onClick={() =>
@@ -221,7 +290,7 @@ export function TableScreen({
             mine={panel.id === me.id}
             run={run}
             onClose={close}
-            {...(active && panel.id !== me.id
+            {...(active && canManage && panel.id !== me.id
               ? { onTrade: () => setPanel({ kind: 'trade', partner: panel.id }) }
               : {})}
           />
@@ -301,12 +370,13 @@ export function TableScreen({
 }
 
 /** Round, time left and free parking pot. */
-function Status({ view, serverNow }: { view: DonropokysView; serverNow: () => number }) {
+function Status(props: { view: DonropokysView; shown: Shown; serverNow: () => number }) {
+  const { view, shown, serverNow } = props;
   const [kind, limit] = view.options.end.split('-');
   return (
     <p className={styles.status}>
-      Tour {view.round}
-      {kind === 'rounds' && ` / ${limit}`}
+      {shown.order ? 'Qui commence ?' : `Tour ${view.round}`}
+      {!shown.order && kind === 'rounds' && ` / ${limit}`}
       {view.endsAt !== null && <TimeLeft endsAt={view.endsAt} serverNow={serverNow} />}
       {view.options.parkingPot && ` · parc : ${formatMoney(view.pot, view.board.currency)}`}
     </p>
@@ -320,7 +390,9 @@ function TimeLeft({ endsAt, serverNow }: { endsAt: number; serverNow: () => numb
 }
 
 function Tools(props: {
-  table: Table | null;
+  above: boolean;
+  onAbove: () => void;
+  onMine: () => void;
   journalOpen: boolean;
   onJournal: () => void;
   children: React.ReactNode;
@@ -333,8 +405,16 @@ function Tools(props: {
   return (
     <div className={styles.tools} role="toolbar" aria-label="Outils">
       {props.children}
-      <button type="button" onClick={() => props.table?.stage.recentre()}>
-        Recentrer
+      <button
+        type="button"
+        aria-pressed={props.above}
+        onClick={props.onAbove}
+        title="Touche R, puis les flèches pour aller d’une case à l’autre"
+      >
+        Vue de dessus (R)
+      </button>
+      <button type="button" onClick={props.onMine}>
+        Mon pion
       </button>
       <button type="button" aria-pressed={props.journalOpen} onClick={props.onJournal}>
         Journal
@@ -380,6 +460,9 @@ function Portfolio(props: {
       </header>
       <p className="muted">Fortune : {formatMoney(player.worth, view.board.currency)}</p>
       {owned.length === 0 && <p>Aucune propriété pour l’instant.</p>}
+      {props.mine && owned.length > 0 && view.phase === 'playing' && !view.canManage && (
+        <p className="muted">Tu pourras construire, hypothéquer ou échanger pendant ton tour.</p>
+      )}
       <ul className={styles.owned}>
         {owned.map((index) => (
           <li key={index}>

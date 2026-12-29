@@ -1,6 +1,6 @@
 Fonts used by the site. The .woff2 files are NOT in the repository (their licences do not allow
 redistributing them); put them in client/public/fonts (see the README, "Fonts"). Names to use:
-shizuoka-cyberpunk.woff2, heyam.woff2, candice.woff2, sniglet.woff2.
+shizuoka-cyberpunk.woff2, heyam.woff2, candice.woff2, sniglet.woff2, donropokys.woff2.
 
 Heyam -> use this font for the phrase "Manche suivante !" spoken by the presenter during the transition with the clouds. It must be displayed really big.
 Shizuoka Cyberpunk -> title "Mini-jeux entre amis" and titles of the games
@@ -10,3 +10,4 @@ Qui est le + ? (whos-most):
   Sniglet -> the adjective of the question, the vote count and the small labels under the heads.
   Shizuoka Cyberpunk -> the nickname, on the top edge of each frame.
 Shizuoka Cyberpunk -> also for the screen titles of the games (role of Among Legends, "Tu es le démineur", "BOUM" of Defusal).
+donropokys.woff2 -> board and interface of Donropokys, nowhere else.

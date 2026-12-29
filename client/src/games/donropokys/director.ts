@@ -2,7 +2,8 @@ import type { DonropokysView, GameEvent } from '@mini-jeux/shared/games/donropok
 import { JAIL_INDEX } from '@mini-jeux/shared/games/donropokys-board';
 import { describe } from './journal.ts';
 import type { JournalLine } from './journal.ts';
-import { lookOf } from './look.ts';
+import { lookOf, turnOf } from './look.ts';
+import type { Turn } from './look.ts';
 import type { Stage } from './scene/stage.ts';
 import { playSound } from './sounds.ts';
 
@@ -10,9 +11,8 @@ import { playSound } from './sounds.ts';
 // current player…) follows the animations, not the server, so that nothing is given away early.
 
 /** What the interface shows at this point of the animations. */
-export interface Shown {
+export interface Shown extends Turn {
   cash: Record<string, number>;
-  current: string;
   /** Animations are running: the buttons of the turn wait. */
   busy: boolean;
   journal: readonly JournalLine[];
@@ -37,9 +37,9 @@ export class Director {
     this.#view = view;
     this.#lastSeq = view.events.at(-1)?.seq ?? 0;
     const journal = view.events.flatMap((event) => describe(event, view) ?? []);
-    this.#shown = { cash: {}, current: view.current, busy: false, journal };
+    this.#shown = { cash: {}, current: null, players: [], order: null, busy: false, journal };
     this.#snap();
-    stage.focus(view.phase === 'over' ? 'table' : 'token', view.current);
+    if (view.phase === 'over') stage.watchBoard();
     stage.onHit = (kind) => playSound(kind);
   }
 
@@ -76,8 +76,9 @@ export class Director {
     view.deeds.forEach((_, index) => this.#drawDeed(index, false));
     this.#show({
       cash: Object.fromEntries(view.players.map((player) => [player.id, player.cash])),
-      current: view.current,
+      ...turnOf(view),
     });
+    this.#stage.setCurrent(this.#shown.current);
   }
 
   #drawDeed(index: number, animated: boolean): void {
@@ -123,18 +124,31 @@ export class Director {
     this.#show({ cash: { ...cash, [id]: (cash[id] ?? 0) + amount } });
   }
 
+  #addOrderRoll(id: string, total: number): void {
+    const { order } = this.#shown;
+    this.#show({ order: { ...order, [id]: [...(order?.[id] ?? []), total] } });
+  }
+
   async #play(event: GameEvent): Promise<void> {
     const stage = this.#stage;
     const currency = this.#view.board.currency;
     switch (event.type) {
       case 'turn':
         this.#show({ current: event.player });
-        stage.focus('token', event.player);
+        stage.setCurrent(event.player);
         playSound('turn');
         return stage.wait(450);
       case 'roll':
         playSound('throw');
-        return stage.roll(event.player, event.dice);
+        await stage.roll(event.player, event.dice);
+        if (event.order) this.#addOrderRoll(event.player, event.dice[0] + event.dice[1]);
+        return;
+      case 'order':
+        playSound('free');
+        this.#show({ players: event.players });
+        await stage.wait(2200);
+        this.#show({ order: null });
+        return;
       case 'move':
         await stage.walk(event.player, event.from, event.steps);
         return stage.wait(180);
@@ -171,18 +185,16 @@ export class Director {
         playSound('card');
         return stage.wait(250);
       case 'auction':
-        stage.focus('table');
         playSound('auction');
         return;
       case 'trade':
-        stage.focus('table');
         playSound('free');
         return stage.wait(250);
       case 'bankrupt':
         playSound('bankrupt');
         return stage.remove(event.player);
       case 'over':
-        stage.focus('table');
+        stage.watchBoard();
         playSound('win');
         void stage.confetti();
         return;

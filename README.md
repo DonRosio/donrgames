@@ -75,9 +75,9 @@ The content of the games (videos of Doublage, questions of Qui est le + ?) and t
 the repository. The content goes in `content/<game>/` (see [docs/architecture.md](docs/architecture.md)
 §7.5); without it, the games that need it cannot be started.
 
-**Fonts.** The site uses four fonts whose licences do not allow redistributing them, so they are
+**Fonts.** The site uses five fonts whose licences do not allow redistributing them, so they are
 not versioned: Shizuoka Cyberpunk (titles), Heyam (the presenter's line), Candice and Sniglet
-(Qui est le + ?). To use them, put the `.woff2` files in `client/public/fonts/` under the names
+(Qui est le + ?), and the one of Donropokys. To use them, put the `.woff2` files in `client/public/fonts/` under the names
 listed in `design/font/usage.txt`. Without them, the site works with the system fonts.
 
 ## Approach

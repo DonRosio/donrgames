@@ -7,6 +7,7 @@ import type { Board, Card, Space } from '@mini-jeux/shared/games/donropokys-boar
 const name = z.string().trim().min(1).max(40);
 const amount = z.number().int().min(1).max(100_000);
 const price = amount;
+const color = z.string().regex(/^#[0-9a-f]{6}$/i, 'couleur #rrggbb');
 
 const spaceSchema = z.discriminatedUnion('kind', [
   z.strictObject({
@@ -63,10 +64,8 @@ const boardSchema = z
     currency: z.string().min(1).max(3),
     salary: amount,
     bail: amount,
-    groups: z.record(
-      z.string().max(20),
-      z.strictObject({ name, color: z.string().regex(/^#[0-9a-f]{6}$/i, 'couleur #rrggbb') }),
-    ),
+    groups: z.record(z.string().max(20), z.strictObject({ name, color })),
+    palette: z.strictObject({ paper: color, ink: color, title: color }).optional(),
     spaces: z.array(spaceSchema).length(BOARD_SIZE),
     stationRents: z.array(amount).min(1).max(8),
     utilityFactors: z.array(amount).min(1).max(8),
@@ -165,7 +164,7 @@ export const DEFAULT_BOARD: Board = {
     { kind: 'tax', name: 'Taxe de séjour', amount: 150 },
     street('sky', 'Rue de Ménilmontant', 110, 8, 50),
     chance,
-    { kind: 'jail', name: 'Garde à vue' },
+    { kind: 'jail', name: 'Prison' },
     street('pink', 'Avenue de Choisy', 130, 10, 100),
     street('pink', 'Rue de Tolbiac', 150, 11, 100),
     utility('Fibre optique'),
@@ -239,7 +238,7 @@ export const DEFAULT_BOARD: Board = {
           effect: { type: 'jail' },
         },
         {
-          text: 'Ta tante est avocate. Garde cette carte pour sortir de garde à vue.',
+          text: 'Ta tante est avocate. Garde cette carte pour sortir de prison.',
           effect: { type: 'jailFree' },
         },
         {
@@ -267,7 +266,7 @@ export const DEFAULT_BOARD: Board = {
         money('Le dentiste a trouvé « deux-trois petites choses ».', -50),
         money('Tu as revendu tes cartes brillantes de CM2.', 50),
         {
-          text: 'Le commissaire est fan de ta chaîne. Garde cette carte pour sortir de garde à vue.',
+          text: 'Le commissaire est fan de ta chaîne. Garde cette carte pour sortir de prison.',
           effect: { type: 'jailFree' },
         },
         {

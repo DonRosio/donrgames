@@ -116,7 +116,8 @@ export type DonropokysContract = typeof donropokysContract;
 
 export type EndRule = 'last' | 'time-30' | 'time-60' | 'time-90' | 'rounds-15' | 'rounds-30';
 
-export type Step = 'roll' | 'buy' | 'auction' | 'card' | 'end';
+/** 'order': everybody rolls once to know who starts. */
+export type Step = 'order' | 'roll' | 'buy' | 'auction' | 'card' | 'end';
 
 export type MoneyReason =
   | 'go'
@@ -138,7 +139,10 @@ export type MoneyReason =
 /** What happened, oldest first: the client plays them one after the other. */
 export type GameEvent = { seq: number } & (
   | { type: 'turn'; player: string; round: number }
-  | { type: 'roll'; player: string; dice: [number, number] }
+  /** `order`: not a move, only the draw for the playing order. */
+  | { type: 'roll'; player: string; dice: [number, number]; order?: true }
+  /** The playing order is known, first player first. */
+  | { type: 'order'; players: string[] }
   /** `steps` spaces one by one (negative: backwards). */
   | { type: 'move'; player: string; from: number; to: number; steps: number }
   | { type: 'jail'; player: string; from: number }
@@ -166,6 +170,8 @@ export type GameEvent = { seq: number } & (
 
 export interface PlayerInfo {
   id: string;
+  /** Fixed for the whole game, unlike the playing order: gives the piece and the colour. */
+  seat: number;
   nickname: string;
   cash: number;
   position: number;
@@ -218,6 +224,10 @@ export type DonropokysView =
   | (TableView & {
       phase: 'playing';
       step: Step;
+      /** Totals rolled for the playing order (several after a tie), and who must still roll. */
+      order: { rolls: Record<string, number[]>; waiting: string[] } | null;
+      /** The viewer may manage their properties and propose trades: their turn, or a debt. */
+      canManage: boolean;
       /** The current player rolled a double: they will roll again. */
       again: boolean;
       card: { deck: DeckId; text: string } | null;

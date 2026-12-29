@@ -23,7 +23,9 @@ export function PlayersPanel({
   const { board, deeds } = view;
   return (
     <ul className={styles.players} aria-label="Joueurs">
-      {view.players.map((player) => {
+      {shown.players.map((id) => {
+        const player = view.players.find((candidate) => candidate.id === id)!;
+        const rolls = shown.order?.[id];
         const { color, piece } = lookOf(view, player.id);
         const connected = room.players.find((other) => other.id === player.id)?.connected ?? false;
         const owned = deeds.flatMap((deed, index) => (deed?.owner === player.id ? [index] : []));
@@ -49,11 +51,15 @@ export function PlayersPanel({
               <span className={styles.cash}>
                 {player.bankrupt
                   ? 'Faillite'
-                  : formatMoney(shown.cash[player.id] ?? player.cash, board.currency)}
+                  : shown.order
+                    ? rolls?.length
+                      ? `Dés : ${rolls.join(' puis ')}`
+                      : '…'
+                    : formatMoney(shown.cash[player.id] ?? player.cash, board.currency)}
               </span>
               <span className={styles.playerInfo}>
                 {piece}
-                {player.jail !== null && ' · en garde à vue'}
+                {player.jail !== null && ' · en prison'}
                 {player.jailCards > 0 && ` · carte de sortie${player.jailCards > 1 ? ' ×2' : ''}`}
                 {!connected && !player.bankrupt && ' · déconnecté·e'}
               </span>

@@ -33,13 +33,16 @@ export function describe(event: GameEvent, view: TableView): JournalLine | null 
   switch (event.type) {
     case 'roll': {
       const [a, b] = event.dice;
+      if (event.order) return line(event.player, `${name(event.player)} tire ${a + b}`);
       return line(
         event.player,
         `${name(event.player)} fait ${a + b}${a === b ? ` (double ${a})` : ''}`,
       );
     }
+    case 'order':
+      return line(null, `Ordre de jeu : ${event.players.map(name).join(', ')}`);
     case 'jail':
-      return line(event.player, `${name(event.player)} part en garde à vue`);
+      return line(event.player, `${name(event.player)} va en prison`);
     case 'free': {
       const how = { double: 'grâce à un double', bail: 'sous caution', card: 'grâce à sa carte' };
       return line(event.player, `${name(event.player)} sort ${how[event.how]}`);
