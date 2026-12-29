@@ -133,8 +133,11 @@ test('Désamorçage with four players: roles, separate manuals, six modules, fou
         await defuser.page.mouse.down();
         await expect(defuser.page.getByRole('img', { name: /^Bande (?!éteinte)/ })).toBeVisible();
         await defuser.page.mouse.up();
-        // Wrong or right, an error ends this bomb: go to the next one.
-        if (await defuser.page.getByRole('heading', { name: 'BOUM' }).count()) {
+        // Released at the right time or not: wait for the answer. An error ends this bomb.
+        const boom = defuser.page.getByRole('heading', { name: 'BOUM' });
+        const solved = defuser.page.getByRole('img', { name: 'désamorcé', exact: true });
+        await expect(boom.or(solved)).toBeVisible();
+        if (await boom.count()) {
           for (const player of players) {
             await expect(player.page.getByRole('heading', { name: 'BOUM' })).toBeVisible();
           }
