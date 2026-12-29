@@ -3,6 +3,7 @@ import { isRoomCode, normalizeRoomCode } from '@mini-jeux/shared';
 import type { SessionResponse } from '@mini-jeux/shared';
 import { createRoomBodySchema, joinRoomBodySchema } from '@mini-jeux/shared/schemas';
 import { DomainError } from '../lib/errors.ts';
+import type { GameLocks } from '../lib/game-locks.ts';
 import { FailureLimiter, FixedWindowLimiter } from '../lib/rate-limit.ts';
 import type { Clock } from '../lib/time.ts';
 import { parseInput } from '../lib/validation.ts';
@@ -12,9 +13,9 @@ const MINUTE = 60_000;
 
 export function registerRoomRoutes(
   app: FastifyInstance,
-  deps: { rooms: RoomManager; clock: Clock; ipKey: (ip: string) => string },
+  deps: { rooms: RoomManager; clock: Clock; ipKey: (ip: string) => string; locks: GameLocks },
 ): { sweep(): void } {
-  const { rooms, clock, ipKey } = deps;
+  const { rooms, clock, ipKey, locks } = deps;
   const createLimiter = new FixedWindowLimiter({ limit: 5, windowMs: MINUTE, clock });
   const joinLimiter = new FixedWindowLimiter({ limit: 20, windowMs: MINUTE, clock });
   // Brute force on codes: 10 wrong codes in 10 minutes block the client for 10 minutes.
@@ -25,9 +26,31 @@ export function registerRoomRoutes(
     clock,
   });
 
+  // Same for the passwords of the locked games.
+  const wrongPasswords = new FailureLimiter({
+    maxFailures: 10,
+    windowMs: 10 * MINUTE,
+    blockMs: 10 * MINUTE,
+    clock,
+  });
+
+  const checkPassword = (key: string, gameId: string | null, password: string | undefined) => {
+    if (gameId === null || !locks.has(gameId)) return;
+    if (wrongPasswords.isBlocked(key)) throw new DomainError('RATE_LIMITED');
+    try {
+      locks.check(gameId, password);
+    } catch (error) {
+      // Only a guess counts, not a form sent without a password.
+      if (password) wrongPasswords.recordFailure(key);
+      throw error;
+    }
+  };
+
   app.post('/api/rooms', async (request, reply) => {
-    if (!createLimiter.hit(ipKey(request.ip))) throw new DomainError('RATE_LIMITED');
-    const body = parseInput(createRoomBodySchema, request.body);
+    const key = ipKey(request.ip);
+    if (!createLimiter.hit(key)) throw new DomainError('RATE_LIMITED');
+    const { password, ...body } = parseInput(createRoomBodySchema, request.body);
+    checkPassword(key, body.gameId ?? rooms.defaultGameId, password);
     const { room, token } = rooms.createRoom(body);
     request.log.info({ room: room.id }, 'room created');
     const response: SessionResponse = { code: room.code, token };
@@ -39,10 +62,12 @@ export function registerRoomRoutes(
     if (!joinLimiter.hit(key) || wrongCodes.isBlocked(key)) throw new DomainError('RATE_LIMITED');
     const body = parseInput(joinRoomBodySchema, request.body);
     const code = normalizeRoomCode(body.code);
-    if (!isRoomCode(code) || !rooms.getRoom(code)) {
+    const target = isRoomCode(code) ? rooms.getRoom(code) : undefined;
+    if (!target) {
       wrongCodes.recordFailure(key);
       throw new DomainError('ROOM_NOT_FOUND');
     }
+    checkPassword(key, target.selectedGame, body.password);
     const { room, token } = rooms.joinRoom({
       code,
       nickname: body.nickname,
@@ -57,6 +82,7 @@ export function registerRoomRoutes(
       createLimiter.sweep();
       joinLimiter.sweep();
       wrongCodes.sweep();
+      wrongPasswords.sweep();
     },
   };
 }

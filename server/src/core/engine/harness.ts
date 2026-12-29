@@ -33,6 +33,8 @@ interface HarnessOptions<C extends GameContract> {
   graceMs?: number;
   /** Content items of the game (games declaring `content: true`). */
   content?: readonly ContentRef[];
+  /** Data file of the game (games declaring `data`). */
+  data?: unknown;
 }
 
 /**
@@ -98,6 +100,7 @@ export function createHarness<C extends GameContract, S, V extends { phase: Phas
     clock,
     random,
     content: contentAccess,
+    data: options.data,
     media: { discard: (id) => void discarded.push(id) },
     scheduler,
     hooks: {

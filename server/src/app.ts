@@ -10,11 +10,13 @@ import { validateRegistry } from './core/engine/validate.ts';
 import { registerClient } from './core/http/client.ts';
 import { loadContentLibrary } from './core/content/library.ts';
 import type { ContentLibrary } from './core/content/library.ts';
+import { loadDataFile } from './core/content/data-file.ts';
 import { registerErrorHandler } from './core/http/errors.ts';
 import { registerMediaRoutes } from './core/http/media.routes.ts';
 import { registerRoomRoutes } from './core/http/rooms.routes.ts';
 import { registerSecurity } from './core/http/security.ts';
 import { createIpKeyer } from './core/lib/client-ip.ts';
+import { GameLocks } from './core/lib/game-locks.ts';
 import { cryptoRandom } from './core/lib/random.ts';
 import type { RandomSource } from './core/lib/random.ts';
 import { systemClock } from './core/lib/time.ts';
@@ -49,8 +51,13 @@ export interface App {
 export async function buildApp(options: AppOptions): Promise<App> {
   const { config } = options;
   const clock = options.clock ?? systemClock;
-  const games = options.games ?? registeredGames;
-  validateRegistry(games);
+  const allGames = options.games ?? registeredGames;
+  validateRegistry(allGames);
+  const metaOf = (game: AnyGameDefinition) => (game.contract as GameContract).meta;
+  const lockedIds = allGames.filter((game) => metaOf(game).locked).map((game) => metaOf(game).id);
+  const locks = new GameLocks(config.gamePasswords, lockedIds);
+  // A locked game without a password is not offered: forgetting it must not open the game.
+  const games = allGames.filter((game) => !metaOf(game).locked || locks.has(metaOf(game).id));
 
   const app = Fastify({
     logger: { level: config.logLevel },
@@ -74,6 +81,10 @@ export async function buildApp(options: AppOptions): Promise<App> {
     );
   });
 
+  for (const id of lockedIds) {
+    if (!locks.has(id)) app.log.warn({ game: id }, 'locked game without a password: not offered');
+  }
+
   await registerSecurity(app, config);
   registerErrorHandler(app);
 
@@ -90,12 +101,23 @@ export async function buildApp(options: AppOptions): Promise<App> {
     content.set(id, library);
   }
 
+  const data = new Map<string, unknown>();
+  for (const game of games) {
+    if (!game.data) continue;
+    const { id } = metaOf(game);
+    const loaded = loadDataFile(config.contentDir, id, game.data);
+    if (loaded.problem) app.log.warn({ game: id }, `content: ${loaded.problem}`);
+    app.log.info({ game: id, custom: loaded.value !== null }, 'data file loaded');
+    data.set(id, loaded.value);
+  }
+
   const rooms = new RoomManager({
     clock,
     random: options.random ?? cryptoRandom,
     limits: config.limits,
     games,
     content,
+    data,
     ...(options.scheduler ? { scheduler: options.scheduler } : {}),
     ...(options.gameRandom ? { gameRandom: options.gameRandom } : {}),
   });
@@ -107,7 +129,7 @@ export async function buildApp(options: AppOptions): Promise<App> {
     return { meta, settings };
   });
   app.get('/api/games', async () => catalog);
-  const roomRoutes = registerRoomRoutes(app, { rooms, clock, ipKey });
+  const roomRoutes = registerRoomRoutes(app, { rooms, clock, ipKey, locks });
   const mediaRoutes = registerMediaRoutes(app, { rooms, clock });
 
   const serveClient = options.serveClient ?? config.env === 'production';

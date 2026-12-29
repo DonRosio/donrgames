@@ -36,6 +36,7 @@ export interface RunnerOptions {
   scheduler: Scheduler;
   hooks: RunnerHooks;
   content: ContentAccess;
+  data?: unknown;
   media: { discard(id: string): void };
 }
 
@@ -220,6 +221,7 @@ export class GameRunner {
       random: options.random,
       players: options.roster,
       content: options.content,
+      data: options.data ?? null,
       media: options.media,
       goto: (phase) => {
         if (!this.#currentPhase().next.includes(phase)) {

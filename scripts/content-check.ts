@@ -2,6 +2,7 @@
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { loadContentLibrary } from '../server/src/core/content/library.ts';
+import { loadDataFile } from '../server/src/core/content/data-file.ts';
 import { games as registry } from '../server/src/games/registry.ts';
 
 const contentDir = path.resolve(import.meta.dirname, '..', process.env.CONTENT_DIR ?? 'content');
@@ -17,7 +18,18 @@ try {
 
 let problems = 0;
 for (const gameId of games) {
-  const text = registry.find((game) => game.contract.meta.id === gameId)?.content === 'text';
+  const definition = registry.find((game) => game.contract.meta.id === gameId);
+  if (definition?.data) {
+    const { value, problem } = loadDataFile(contentDir, gameId, definition.data);
+    const status = value === null ? 'absent, version par défaut' : 'valide';
+    console.log(`\n${gameId} : ${definition.data.file} ${problem ? 'refusé' : status}`);
+    if (problem) {
+      console.log(`  ✗ ${problem}`);
+      problems++;
+    }
+    continue;
+  }
+  const text = definition?.content === 'text';
   const library = loadContentLibrary(contentDir, gameId, text ? 'text' : 'video');
   console.log(`\n${gameId} : ${library.items.length} ${text ? 'texte(s)' : 'vidéo(s)'} retenu(s)`);
   for (const item of library.items) {

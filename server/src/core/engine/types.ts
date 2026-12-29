@@ -80,6 +80,8 @@ export interface GameContext<C extends GameContract> {
   end(scores: readonly ScoreEntry[]): void;
   /** Games declaring `content: true` only. */
   readonly content: ContentAccess;
+  /** Games declaring `data` only: their data file, or null when there is none (or a broken one). */
+  readonly data: unknown;
   /** Deletes a received file as soon as it is no longer needed. */
   readonly media: { discard(id: string): void };
 }
@@ -120,6 +122,13 @@ export interface PhaseDef<C extends GameContract, S> {
   timer?(state: S, ctx: GameContext<C>, id: string): void;
 }
 
+export interface DataFile {
+  /** Name of the file in content/<id>/. */
+  file: string;
+  /** Checks the JSON; throws an Error whose message helps to fix the file. */
+  parse(raw: unknown): unknown;
+}
+
 /**
  * Server side of a game: a state machine that is the only source of truth. Handlers are
  * synchronous, mutate the state, and check everything before mutating anything.
@@ -143,6 +152,8 @@ export interface GameDefinition<
    * (`true`) or lines of text such as questions (`'text'`, nothing to download).
    */
   content?: true | 'text';
+  /** Optional JSON file of content/<id>/, checked at startup and handed over as `ctx.data`. */
+  data?: DataFile;
   /**
    * Maximum size in bytes of a file of this kind from this player, right now; null refuses
    * (checked before the body is received).

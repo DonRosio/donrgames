@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import {
   NICKNAME_MAX_LENGTH,
+  PASSWORD_MAX_LENGTH,
   ROOM_CODE_LENGTH,
   normalizeNickname,
   normalizeRoomCode,
@@ -11,8 +12,8 @@ import {
 import type { GameInfo } from '@mini-jeux/shared';
 import { navigate, takeFlash } from '../../app/router.ts';
 import { api } from '../session/api.ts';
-import { codeMessage, errorMessage } from '../session/errors.ts';
-import { nicknameStore, sessionStore } from '../session/storage.ts';
+import { ApiError, codeMessage, errorMessage } from '../session/errors.ts';
+import { gamePasswordStore, nicknameStore, sessionStore } from '../session/storage.ts';
 import type { StoredSession } from '../session/storage.ts';
 import styles from './HomePage.module.css';
 
@@ -24,6 +25,10 @@ export function HomePage({ joinCode }: { joinCode: string | null }) {
   const [code, setCode] = useState(joinCode ?? '');
   const [busy, setBusy] = useState<'create' | 'join' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [password, setPassword] = useState(gamePasswordStore.load);
+  // The code typed belongs to a room of a locked game: its password is asked under the code.
+  const [joinLocked, setJoinLocked] = useState(false);
+  const locked = games?.find((game) => game.meta.id === gameId)?.meta.locked === true;
 
   useEffect(() => {
     document.title = 'Mini-jeux entre amis';
@@ -53,14 +58,35 @@ export function HomePage({ joinCode }: { joinCode: string | null }) {
     navigate(`/room/${session.code}`);
   };
 
+  /** A wrong password is forgotten; the one that worked is kept on this device. */
+  const passwordProblem = (failure: unknown): boolean => {
+    if (!(failure instanceof ApiError)) return false;
+    if (failure.code === 'PASSWORD_WRONG') {
+      gamePasswordStore.save(null);
+      setPassword('');
+    }
+    return failure.code === 'PASSWORD_WRONG' || failure.code === 'PASSWORD_REQUIRED';
+  };
+
   const create = async () => {
     setError(null);
     const name = checkedNickname();
     if (!name || !gameId) return;
+    if (locked && password === '') {
+      setError(codeMessage('PASSWORD_REQUIRED'));
+      return;
+    }
     setBusy('create');
     try {
-      enterRoom(await api.createRoom({ nickname: name, gameId }), name);
+      const session = await api.createRoom({
+        nickname: name,
+        gameId,
+        ...(locked ? { password } : {}),
+      });
+      if (locked) gamePasswordStore.save(password);
+      enterRoom(session, name);
     } catch (failure) {
+      passwordProblem(failure);
       setError(errorMessage(failure));
       setBusy(null);
     }
@@ -77,17 +103,42 @@ export function HomePage({ joinCode }: { joinCode: string | null }) {
       return;
     }
     setBusy('join');
-    try {
-      const session = await api.joinRoom({
+    // The password only goes with a room that asked for it.
+    const attempt = (withPassword: boolean) =>
+      api.joinRoom({
         code: normalizedCode,
         nickname: name,
+        ...(withPassword ? { password } : {}),
       });
+    try {
+      const session = await attempt(joinLocked && password !== '').catch((failure: unknown) => {
+        const asked = failure instanceof ApiError && failure.code === 'PASSWORD_REQUIRED';
+        if (!asked || password === '') throw failure;
+        setJoinLocked(true);
+        return attempt(true);
+      });
+      if (joinLocked && password !== '') gamePasswordStore.save(password);
       enterRoom(session, name);
     } catch (failure) {
+      if (passwordProblem(failure)) setJoinLocked(true);
       setError(errorMessage(failure));
       setBusy(null);
     }
   };
+
+  const passwordField = (id: string) => (
+    <div>
+      <label htmlFor={id}>Mot de passe du jeu</label>
+      <input
+        id={id}
+        type="password"
+        value={password}
+        onChange={(event) => setPassword(event.target.value)}
+        maxLength={PASSWORD_MAX_LENGTH}
+        autoComplete="off"
+      />
+    </div>
+  );
 
   return (
     <main className={styles.page}>
@@ -135,6 +186,7 @@ export function HomePage({ joinCode }: { joinCode: string | null }) {
               >
                 <span className={styles.gameName}>
                   {game.name}
+                  {game.locked && <span className={styles.badge}>🔒 mot de passe</span>}
                   {!game.replayable && (
                     <span className={styles.badge}>{game.usageLabel ?? 'à usage unique'}</span>
                   )}
@@ -154,6 +206,7 @@ export function HomePage({ joinCode }: { joinCode: string | null }) {
           <p className="muted">
             Tu seras l'hôte : tu règles la partie et tu la lances. Un salon = un jeu.
           </p>
+          {locked && passwordField('create-password')}
           <button
             type="button"
             className="btn btn-primary"
@@ -179,6 +232,7 @@ export function HomePage({ joinCode }: { joinCode: string | null }) {
             autoComplete="off"
             spellCheck={false}
           />
+          {joinLocked && passwordField('join-password')}
           <button type="submit" className="btn btn-primary" disabled={busy !== null}>
             {busy === 'join' ? 'Connexion…' : 'Rejoindre'}
           </button>

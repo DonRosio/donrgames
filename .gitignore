@@ -14,7 +14,7 @@ coverage/
 test-results/
 playwright-report/
 
-# Games content (videos, selection lists) stays out of git, except examples.
+# Games content (videos, selection lists, boards) stays out of git, except examples.
 /content/**
 !/content/**/
 !/content/**/*.example.txt

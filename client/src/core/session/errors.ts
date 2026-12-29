@@ -32,6 +32,8 @@ const MESSAGES: Record<ClientErrorCode, string> = {
   SESSION_INVALID: "Ta session n'est plus valide.",
   GAME_NOT_FOUND: 'Jeu introuvable.',
   GAME_UNAVAILABLE: 'Impossible de lancer ce jeu avec les joueurs connectés.',
+  PASSWORD_REQUIRED: 'Ce jeu demande un mot de passe.',
+  PASSWORD_WRONG: 'Mauvais mot de passe.',
   INVALID_SETTINGS: 'Réglage invalide.',
   WRONG_PHASE: 'Action impossible à ce moment de la partie.',
   NOT_PARTICIPANT: 'Tu ne participes pas à cette partie.',

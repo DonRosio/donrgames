@@ -44,11 +44,15 @@ export interface CreateRoomRequest {
   nickname: string;
   /** The room plays this game only. */
   gameId?: string;
+  /** Needed by the locked games. */
+  password?: string;
 }
 
 export interface JoinRoomRequest {
   code: string;
   nickname: string;
+  /** Needed by the rooms of a locked game. */
+  password?: string;
 }
 
 export interface SessionResponse {

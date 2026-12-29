@@ -21,6 +21,7 @@ const perTab = () => window.sessionStorage;
 
 const SESSION_KEY = 'mini-jeux:session';
 const NICKNAME_KEY = 'mini-jeux:nickname';
+const PASSWORD_KEY = 'mini-jeux:game-password';
 
 export interface StoredSession {
   code: string;
@@ -51,6 +52,15 @@ export const sessionStore = {
   clear(): void {
     write(perTab, SESSION_KEY, null);
   },
+};
+
+/**
+ * Last password that opened a locked game, so that friends type it once per device. It is a
+ * shared entry code, not the password of an account.
+ */
+export const gamePasswordStore = {
+  load: (): string => read(local, PASSWORD_KEY) ?? '',
+  save: (password: string | null): void => write(local, PASSWORD_KEY, password),
 };
 
 /** Last nickname used on this device, for convenience. */

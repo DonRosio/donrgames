@@ -151,6 +151,8 @@ export interface RoomManagerOptions {
   gameRandom?: GameRandom;
   /** Content of the games declaring `content: true`, by game id. */
   content?: ReadonlyMap<string, ContentLibrary>;
+  /** Data files of the games declaring `data`, by game id. */
+  data?: ReadonlyMap<string, unknown>;
   media?: MediaStore;
 }
 
@@ -162,6 +164,7 @@ export class RoomManager {
   readonly #scheduler: Scheduler;
   readonly #gameRandom: GameRandom;
   readonly #content: ReadonlyMap<string, ContentLibrary>;
+  readonly #data: ReadonlyMap<string, unknown>;
   readonly media: MediaStore;
   #events: RoomEvents = noEvents;
   readonly #rooms = new Map<string, Room>();
@@ -175,6 +178,7 @@ export class RoomManager {
     this.#scheduler = options.scheduler ?? systemScheduler;
     this.#gameRandom = options.gameRandom ?? cryptoGameRandom;
     this.#content = options.content ?? new Map();
+    this.#data = options.data ?? new Map();
     this.media =
       options.media ?? new MediaStore({ clock: options.clock, newId: () => options.random.id(16) });
   }
@@ -185,6 +189,11 @@ export class RoomManager {
 
   get roomCount(): number {
     return this.#rooms.size;
+  }
+
+  /** Game of a room created without choosing one. */
+  get defaultGameId(): string | null {
+    return this.#games.keys().next().value ?? null;
   }
 
   getRoom(code: string): Room | undefined {
@@ -359,6 +368,7 @@ export class RoomManager {
       participants,
       settings,
       content: this.#contentAccess(room, gameId),
+      data: this.#data.get(gameId),
       media: { discard: (id) => this.#discardMedia(room, id) },
       roster: this.#roster(room, participants, nicknames),
       clock: this.#clock,

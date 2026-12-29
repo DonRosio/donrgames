@@ -22,6 +22,11 @@ export interface GameMeta {
    * goes straight back to the lobby.
    */
   ranked?: false;
+  /**
+   * true: creating or joining a room of this game takes a password (GAME_PASSWORDS on the
+   * server). Without a password configured, the game is not offered at all.
+   */
+  locked?: true;
 }
 
 /** "2 à 10 joueurs", or "5 ou 10 joueurs" for games with fixed player counts. */
