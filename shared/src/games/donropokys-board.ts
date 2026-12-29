@@ -82,8 +82,8 @@ export function isProperty(space: Space | undefined): space is Property {
 
 export const mortgageValue = (space: Property) => Math.floor(space.price / 2);
 /** Ten percent on top of the mortgage, rounded up. */
-export const redeemCost = (space: Property) => Math.ceil(mortgageValue(space) * 1.1);
-export const mortgageInterest = (space: Property) => Math.ceil(mortgageValue(space) * 0.1);
+export const redeemCost = (space: Property) => mortgageValue(space) + mortgageInterest(space);
+export const mortgageInterest = (space: Property) => Math.ceil(mortgageValue(space) / 10);
 
 export function groupSpaces(board: Pick<Board, 'spaces'>, group: string): number[] {
   return board.spaces.flatMap((space, index) =>

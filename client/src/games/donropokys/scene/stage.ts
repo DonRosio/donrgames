@@ -1,0 +1,791 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { BOARD_SIZE, HOTEL, isProperty } from '@mini-jeux/shared/games/donropokys-board';
+import type { PublicBoard } from '@mini-jeux/shared/games/donropokys-board';
+import { drawBoard } from './board-texture.ts';
+import {
+  BAR_DEPTH,
+  CELL_DEPTH,
+  CELL_WIDTH,
+  FRAME,
+  HALF,
+  isCorner,
+  pointOn,
+  sideAngle,
+  sideOf,
+  spaceAt,
+  tokenPoint,
+} from './layout.ts';
+import {
+  DIE_SIZE,
+  createDie,
+  createHotel,
+  createHouse,
+  createToken,
+  dieOrientation,
+} from './models.ts';
+import { addTerrace, disposeTree, frameMaterial, lightScene } from './surroundings.ts';
+
+// The 3D scene: it draws and animates what it is told (director.ts), and knows no rule.
+
+type Ease = (t: number) => number;
+const easeOut: Ease = (t) => 1 - (1 - t) ** 3;
+const easeInOut: Ease = (t) => t * t * (3 - 2 * t);
+const bounce: Ease = (t) => {
+  if (t < 0.55) return (t / 0.55) ** 2;
+  if (t < 0.82) return 1 - 0.16 * (1 - ((t - 0.685) / 0.135) ** 2);
+  return 1 - 0.04 * (1 - ((t - 0.91) / 0.09) ** 2);
+};
+
+interface Tween {
+  elapsed: number;
+  duration: number;
+  step: (t: number) => void;
+  resolve: () => void;
+}
+
+export interface TokenInfo {
+  id: string;
+  color: string;
+}
+
+export interface DeedLook {
+  color: string | null;
+  houses: number;
+  mortgaged: boolean;
+}
+
+interface Token {
+  group: THREE.Group;
+  position: number;
+  jailed: boolean;
+  spot: number;
+}
+
+interface DeedPieces {
+  look: DeedLook;
+  plaque: THREE.Mesh<THREE.BufferGeometry, THREE.MeshPhysicalMaterial>;
+  veil: THREE.Mesh;
+  buildings: THREE.Group[];
+}
+
+export type CameraMode = 'table' | 'token' | 'dice';
+
+/** From the best to the lightest. */
+const QUALITIES = [
+  { pixels: 2, shadows: true },
+  { pixels: 1, shadows: true },
+  { pixels: 0.75, shadows: true },
+  { pixels: 0.5, shadows: false },
+] as const;
+
+export class Stage {
+  /** Multiplies the duration of every animation: the director shortens them to catch up. */
+  pace = 1;
+  onPick: (space: number | null) => void = () => {};
+  /** A die hits the table, a token lands on a space. */
+  onHit: (kind: 'die' | 'step') => void = () => {};
+
+  readonly #renderer: THREE.WebGLRenderer;
+  readonly #scene = new THREE.Scene();
+  readonly #camera = new THREE.PerspectiveCamera(38, 1, 0.5, 500);
+  readonly #controls: OrbitControls;
+  readonly #clock = new THREE.Timer();
+  readonly #tweens = new Set<Tween>();
+  readonly #tokens = new Map<string, Token>();
+  readonly #deeds = new Map<number, DeedPieces>();
+  readonly #dice: [THREE.Mesh, THREE.Mesh];
+  readonly #halo: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  readonly #outlines = new Map<number, THREE.Mesh>();
+  readonly #outlineMaterial: THREE.MeshBasicMaterial;
+  readonly #resizer: ResizeObserver;
+  readonly #still: boolean;
+  #current: string | null = null;
+  #mode: CameraMode = 'table';
+  /** The player took the camera: it stays where they put it until recentred. */
+  #free = false;
+  #goal = { position: new THREE.Vector3(), target: new THREE.Vector3() };
+  #disposed = false;
+  #quality = 0;
+  /** Images drawn since the last look at the speed. */
+  #pace = { frames: 0, seconds: 0, slow: 0 };
+  readonly #sun: THREE.Light;
+
+  constructor(canvas: HTMLCanvasElement, board: PublicBoard, players: readonly TokenInfo[]) {
+    const small = Math.min(window.innerWidth, window.innerHeight) < 700;
+    this.#still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.#renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    this.#renderer.setPixelRatio(Math.min(window.devicePixelRatio, small ? 1.5 : 2));
+    this.#renderer.toneMapping = THREE.NeutralToneMapping;
+    this.#renderer.toneMappingExposure = 0.92;
+    this.#renderer.shadowMap.enabled = true;
+    this.#renderer.shadowMap.type = THREE.PCFShadowMap;
+
+    this.#sun = lightScene(this.#scene, this.#renderer, small ? 1024 : 2048);
+    addTerrace(this.#scene);
+    this.#addBoard(board, small ? 2048 : 4096);
+
+    this.#dice = [createDie(), createDie()];
+    this.#dice.forEach((die, i) => {
+      die.position.set(i === 0 ? -0.9 : 0.9, DIE_SIZE / 2, 0.6);
+      this.#scene.add(die);
+    });
+
+    this.#halo = new THREE.Mesh(
+      new THREE.RingGeometry(0.55, 0.72, 48).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: '#ffe08a', transparent: true, depthWrite: false }),
+    );
+    this.#scene.add(this.#halo);
+    this.#outlineMaterial = new THREE.MeshBasicMaterial({
+      color: '#fff2b0',
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.4,
+    });
+
+    players.forEach(({ id, color }, index) => {
+      const group = createToken(index, color);
+      this.#scene.add(group);
+      this.#tokens.set(id, { group, position: 0, jailed: false, spot: index });
+    });
+
+    this.#controls = new OrbitControls(this.#camera, canvas);
+    Object.assign(this.#controls, {
+      enableDamping: true,
+      minDistance: 7,
+      maxDistance: 60,
+      maxPolarAngle: Math.PI * 0.47,
+      enablePan: false,
+    });
+    this.#controls.addEventListener('start', () => (this.#free = true));
+    this.#listenToClicks(canvas);
+
+    this.#resizer = new ResizeObserver(() => this.#resize());
+    this.#resizer.observe(canvas.parentElement!);
+    this.#resize();
+    this.#aim();
+    this.#camera.position.copy(this.#goal.position).multiplyScalar(1.7);
+    this.#controls.target.copy(this.#goal.target);
+    this.#renderer.setAnimationLoop((time) => this.#frame(time));
+  }
+
+  dispose(): void {
+    this.#disposed = true;
+    this.#renderer.setAnimationLoop(null);
+    this.#resizer.disconnect();
+    this.#controls.dispose();
+    for (const tween of this.#tweens) tween.resolve();
+    this.#tweens.clear();
+    disposeTree(this.#scene);
+    this.#scene.environment?.dispose();
+    this.#renderer.dispose();
+  }
+
+  // ---------------------------------------------------------------- camera
+
+  focus(mode: CameraMode, player?: string): void {
+    this.#mode = mode;
+    if (player !== undefined) this.#current = player;
+    this.#aim();
+  }
+
+  get isFree(): boolean {
+    return this.#free;
+  }
+
+  recentre(): void {
+    this.#free = false;
+    this.#aim();
+  }
+
+  #aim(): void {
+    const { position, target } = this.#goal;
+    // A narrow window needs to step back to keep the whole width of the board.
+    const back = Math.max(1, 1.35 / this.#camera.aspect);
+    const token = this.#current === null ? undefined : this.#tokens.get(this.#current);
+    if (this.#mode === 'table' || !token || this.#still) {
+      target.set(0, 0, 1.1);
+      position.set(0, 27.5 * back, 24 * back);
+      return;
+    }
+    const angle = sideAngle(sideOf(token.position));
+    const turn = (vector: THREE.Vector3) => vector.applyAxisAngle(THREE.Object3D.DEFAULT_UP, angle);
+    if (this.#mode === 'dice') {
+      target.set(0, 0, 0);
+      turn(position.set(0, 13 * back, 14.5 * back));
+      return;
+    }
+    // Close to the token, but turned toward the middle of the board.
+    const near = token.group.position.clone().setY(0).multiplyScalar(0.62);
+    turn(target.set(0, 0, 0.6)).add(near);
+    turn(position.set(0, 14 * back, 13.5 * back)).add(near);
+  }
+
+  #resize(): void {
+    const parent = this.#renderer.domElement.parentElement;
+    if (!parent) return;
+    const { clientWidth: width, clientHeight: height } = parent;
+    if (width === 0 || height === 0) return;
+    this.#renderer.setSize(width, height, false);
+    this.#camera.aspect = width / height;
+    this.#camera.updateProjectionMatrix();
+    this.#aim();
+  }
+
+  #frame(time: number): void {
+    this.#clock.update(time);
+    const elapsed = this.#clock.getDelta();
+    this.#adapt(elapsed);
+    // Slow machines keep the real pace; a page coming back from the background does not jump.
+    const delta = Math.min(elapsed, 0.6);
+    for (const tween of this.#tweens) {
+      tween.elapsed += (delta * 1000) / this.pace;
+      const t = Math.min(1, tween.elapsed / tween.duration);
+      tween.step(t);
+      if (t < 1) continue;
+      this.#tweens.delete(tween);
+      tween.resolve();
+    }
+    if (this.#mode === 'token') this.#aim();
+    if (!this.#free) {
+      const follow = 1 - Math.exp(-delta * 2.6);
+      this.#camera.position.lerp(this.#goal.position, follow);
+      this.#controls.target.lerp(this.#goal.target, follow);
+    }
+    this.#controls.update();
+
+    const pulse = 0.5 + 0.5 * Math.sin(time / 260);
+    const token = this.#current === null ? undefined : this.#tokens.get(this.#current);
+    this.#halo.visible = token?.group.visible ?? false;
+    if (token) this.#halo.position.set(token.group.position.x, 0.03, token.group.position.z);
+    this.#halo.scale.setScalar(1 + pulse * 0.18);
+    this.#halo.material.opacity = 0.9 - pulse * 0.45;
+    this.#outlineMaterial.opacity = 0.22 + pulse * 0.28;
+    this.#renderer.render(this.#scene, this.#camera);
+  }
+
+  /** Too few images per second: fewer pixels, then no more shadows. */
+  #adapt(elapsed: number): void {
+    if (elapsed > 2 || this.#quality >= QUALITIES.length - 1) return;
+    this.#pace.frames++;
+    this.#pace.seconds += elapsed;
+    if (this.#pace.seconds < 1.5) return;
+    const rate = this.#pace.frames / this.#pace.seconds;
+    const { slow } = this.#pace;
+    this.#pace = { frames: 0, seconds: 0, slow: rate < 28 ? slow + 1 : 0 };
+    // Loading textures and compiling shaders is slow everywhere: only trust a lasting slowness.
+    if (this.#pace.slow < 3) return;
+    this.#pace.slow = 1;
+    // Hopelessly slow (no graphics card): straight to the lightest.
+    const before = this.#renderer.getPixelRatio();
+    do this.#quality = rate < 8 ? QUALITIES.length - 1 : this.#quality + 1;
+    while (QUALITIES[this.#quality]!.pixels >= before && this.#quality < QUALITIES.length - 1);
+    const { pixels, shadows } = QUALITIES[this.#quality]!;
+    this.#renderer.setPixelRatio(Math.min(window.devicePixelRatio, pixels));
+    this.#sun.castShadow = shadows;
+  }
+
+  #tween(duration: number, step: (t: number) => void): Promise<void> {
+    if (this.#disposed) return Promise.resolve();
+    return new Promise((resolve) => {
+      this.#tweens.add({ elapsed: 0, duration: Math.max(1, duration), step, resolve });
+    });
+  }
+
+  wait(ms: number): Promise<void> {
+    return this.#tween(ms, () => {});
+  }
+
+  // ---------------------------------------------------------------- picking a space
+
+  #listenToClicks(canvas: HTMLCanvasElement): void {
+    let down = { x: 0, y: 0 };
+    canvas.addEventListener('pointerdown', (event) => {
+      down = { x: event.clientX, y: event.clientY };
+    });
+    canvas.addEventListener('pointerup', (event) => {
+      // A drag turns the camera.
+      if (Math.hypot(event.clientX - down.x, event.clientY - down.y) > 6) return;
+      const bounds = canvas.getBoundingClientRect();
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera(
+        new THREE.Vector2(
+          ((event.clientX - bounds.left) / bounds.width) * 2 - 1,
+          1 - ((event.clientY - bounds.top) / bounds.height) * 2,
+        ),
+        this.#camera,
+      );
+      const hit = ray.ray.intersectPlane(
+        new THREE.Plane(new THREE.Vector3(0, 1, 0)),
+        new THREE.Vector3(),
+      );
+      this.onPick(hit && spaceAt(hit));
+    });
+  }
+
+  /** Makes these spaces glow (what the player may choose). */
+  highlight(spaces: readonly number[]): void {
+    for (const [index, outline] of this.#outlines) {
+      if (spaces.includes(index)) continue;
+      outline.removeFromParent();
+      outline.geometry.dispose();
+      this.#outlines.delete(index);
+    }
+    for (const index of spaces) {
+      if (this.#outlines.has(index)) continue;
+      const width = isCorner(index) ? CELL_DEPTH : CELL_WIDTH;
+      const geometry = new THREE.PlaneGeometry(width, CELL_DEPTH).rotateX(-Math.PI / 2);
+      const outline = new THREE.Mesh(geometry, this.#outlineMaterial);
+      this.#place(outline, index, 0.02);
+      this.#outlines.set(index, outline);
+    }
+  }
+
+  // ---------------------------------------------------------------- the board
+
+  #addBoard(board: PublicBoard, size: number): void {
+    const print = new THREE.MeshStandardMaterial({ color: '#f6ead0', roughness: 0.62 });
+    void drawBoard(board, size).then(({ color, shine }) => {
+      if (this.#disposed) return;
+      const anisotropy = this.#renderer.capabilities.getMaxAnisotropy();
+      const map = new THREE.CanvasTexture(color);
+      map.colorSpace = THREE.SRGBColorSpace;
+      const gilding = new THREE.CanvasTexture(shine);
+      map.anisotropy = gilding.anisotropy = anisotropy;
+      Object.assign(print, { map, roughnessMap: gilding, metalnessMap: gilding });
+      print.color.set('#ffffff');
+      print.roughness = print.metalness = 1;
+      print.needsUpdate = true;
+    });
+    const top = new THREE.Mesh(
+      new THREE.PlaneGeometry(2 * HALF, 2 * HALF).rotateX(-Math.PI / 2),
+      print,
+    );
+    top.receiveShadow = true;
+
+    // Frame: a square with rounded edges, slightly under the print.
+    const outer = HALF + FRAME;
+    const outline = new THREE.Shape();
+    const r = 0.7;
+    outline.moveTo(-outer + r, -outer);
+    outline.lineTo(outer - r, -outer);
+    outline.quadraticCurveTo(outer, -outer, outer, -outer + r);
+    outline.lineTo(outer, outer - r);
+    outline.quadraticCurveTo(outer, outer, outer - r, outer);
+    outline.lineTo(-outer + r, outer);
+    outline.quadraticCurveTo(-outer, outer, -outer, outer - r);
+    outline.lineTo(-outer, -outer + r);
+    outline.quadraticCurveTo(-outer, -outer, -outer + r, -outer);
+    const frame = new THREE.Mesh(
+      new THREE.ExtrudeGeometry(outline, {
+        depth: 0.5,
+        bevelSize: 0.12,
+        bevelThickness: 0.12,
+        bevelSegments: 5,
+      }).rotateX(-Math.PI / 2),
+      frameMaterial(),
+    );
+    frame.position.y = -0.64;
+    frame.castShadow = frame.receiveShadow = true;
+    this.#scene.add(top, frame);
+    this.#addDecks();
+
+    const veil = new THREE.MeshBasicMaterial({
+      map: mortgageTexture(),
+      transparent: true,
+      depthWrite: false,
+    });
+    for (let index = 0; index < BOARD_SIZE; index++) {
+      if (!isProperty(board.spaces[index])) continue;
+      const plaque = new THREE.Mesh(
+        new THREE.BoxGeometry(1.62, 0.12, 0.42),
+        new THREE.MeshPhysicalMaterial({ roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.08 }),
+      );
+      plaque.castShadow = true;
+      plaque.visible = false;
+      const cover = new THREE.Mesh(
+        new THREE.PlaneGeometry(CELL_WIDTH, CELL_DEPTH).rotateX(-Math.PI / 2),
+        veil,
+      );
+      cover.visible = false;
+      this.#place(plaque, index, 0.04, 0, CELL_DEPTH / 2 + FRAME / 2);
+      this.#place(cover, index, 0.012);
+      this.#deeds.set(index, {
+        look: { color: null, houses: 0, mortgaged: false },
+        plaque,
+        veil: cover,
+        buildings: [],
+      });
+    }
+  }
+
+  /** The two piles of cards, in the middle. */
+  #addDecks(): void {
+    for (const [x, z, color, mark] of [
+      [-5.9, -6.3, '#e2603c', '?'],
+      [5.9, -6.3, '#3d6fb5', '€'],
+    ] as const) {
+      const canvas = document.createElement('canvas');
+      [canvas.width, canvas.height] = [384, 256];
+      const context = canvas.getContext('2d')!;
+      context.fillStyle = color;
+      context.fillRect(0, 0, 384, 256);
+      context.strokeStyle = '#ffe3a8';
+      context.lineWidth = 8;
+      context.strokeRect(18, 18, 348, 220);
+      context.fillStyle = '#ffe3a8';
+      context.font = `150px 'Sniglet', system-ui, sans-serif`;
+      context.textAlign = 'center';
+      context.fillText(mark, 192, 180);
+      const back = new THREE.CanvasTexture(canvas);
+      back.colorSpace = THREE.SRGBColorSpace;
+      back.anisotropy = 8;
+      const side = new THREE.MeshStandardMaterial({ color: '#efe3c8', roughness: 0.8 });
+      const face = new THREE.MeshPhysicalMaterial({ map: back, roughness: 0.4, clearcoat: 0.6 });
+      const pile = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.42, 2.2), [
+        side,
+        side,
+        face,
+        side,
+        side,
+        side,
+      ]);
+      pile.position.set(x, 0.21, z);
+      pile.rotation.y = x < 0 ? 0.35 : -0.35;
+      pile.castShadow = pile.receiveShadow = true;
+      this.#scene.add(pile);
+    }
+  }
+
+  /** Puts an object on a space, turned toward the players of that side. */
+  #place(object: THREE.Object3D, index: number, y: number, along = 0, out = 0): void {
+    const { x, z } = pointOn(index, along, out);
+    object.position.set(x, y, z);
+    object.rotation.y = sideAngle(sideOf(index));
+    this.#scene.add(object);
+  }
+
+  // ---------------------------------------------------------------- properties
+
+  setDeed(index: number, look: DeedLook, animated: boolean): void {
+    const deed = this.#deeds.get(index);
+    if (!deed) return;
+    const { plaque, veil, look: before } = deed;
+    deed.look = { ...look };
+    veil.visible = look.mortgaged;
+    if (look.color !== before.color) {
+      plaque.visible = look.color !== null;
+      if (look.color !== null) {
+        plaque.material.color.set(look.color);
+        if (animated) {
+          void this.#tween(620, (t) => {
+            plaque.position.y = 0.04 + (1 - bounce(t)) * 4;
+            plaque.scale.setScalar(0.4 + 0.6 * easeOut(t));
+          });
+        }
+      }
+    }
+    if (look.houses !== before.houses) this.#setBuildings(index, deed, look.houses, animated);
+  }
+
+  #setBuildings(index: number, deed: DeedPieces, houses: number, animated: boolean): void {
+    const wanted = houses === HOTEL ? 1 : houses;
+    const rebuilt = houses === HOTEL || deed.buildings[0]?.name === 'hotel';
+    while (deed.buildings.length > (rebuilt ? 0 : wanted)) {
+      const building = deed.buildings.pop()!;
+      if (!animated) {
+        building.removeFromParent();
+        continue;
+      }
+      void this.#tween(380, (t) => {
+        building.scale.setScalar(Math.max(0.001, 1 - easeInOut(t)));
+        building.position.y = t * 1.5;
+      }).then(() => building.removeFromParent());
+    }
+    while (deed.buildings.length < wanted) {
+      const slot = deed.buildings.length;
+      const building = houses === HOTEL ? createHotel() : createHouse();
+      building.name = houses === HOTEL ? 'hotel' : 'house';
+      const along = houses === HOTEL ? 0 : -0.72 + slot * 0.48;
+      this.#place(building, index, 0, along, -CELL_DEPTH / 2 + BAR_DEPTH / 2);
+      deed.buildings.push(building);
+      if (animated) {
+        void this.#tween(700, (t) => (building.position.y = (1 - bounce(t)) * 5));
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- tokens
+
+  /** Puts a token down without animation. */
+  putToken(id: string, position: number, jailed: boolean, out: boolean): void {
+    const token = this.#tokens.get(id);
+    if (!token) return;
+    Object.assign(token, { position, jailed });
+    token.group.visible = !out;
+    const { x, z } = tokenPoint(position, token.spot, jailed);
+    token.group.position.set(x, 0, z);
+    token.group.rotation.y = sideAngle(sideOf(position));
+  }
+
+  /** Hops from space to space; `steps` is negative when going backwards. */
+  async walk(id: string, from: number, steps: number): Promise<void> {
+    const token = this.#tokens.get(id);
+    if (!token) return;
+    this.focus('token', id);
+    const direction = Math.sign(steps);
+    const count = Math.abs(steps);
+    const duration = Math.max(105, 210 - count * 5);
+    for (let step = 1; step <= count; step++) {
+      const position = (from + direction * step + BOARD_SIZE) % BOARD_SIZE;
+      const start = token.group.position.clone();
+      const end = tokenPoint(position, token.spot, false);
+      const startAngle = token.group.rotation.y;
+      let turn = sideAngle(sideOf(position)) - startAngle;
+      turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+      await this.#tween(duration, (t) => {
+        token.group.position.set(
+          start.x + (end.x - start.x) * t,
+          Math.sin(Math.PI * t) * 0.75,
+          start.z + (end.z - start.z) * t,
+        );
+        token.group.rotation.y = startAngle + turn * t;
+        const squash = 1 + 0.12 * Math.sin(Math.PI * t);
+        token.group.scale.set(1 / squash, squash, 1 / squash);
+      });
+      Object.assign(token, { position, jailed: false });
+      this.onHit('step');
+    }
+    token.group.scale.setScalar(1);
+  }
+
+  /** Flies to the cell. */
+  async arrest(id: string, jail: number): Promise<void> {
+    const token = this.#tokens.get(id);
+    if (!token) return;
+    this.focus('table', id);
+    const start = token.group.position.clone();
+    const end = tokenPoint(jail, token.spot, true);
+    const angle = token.group.rotation.y;
+    await this.#tween(1150, (t) => {
+      const e = easeInOut(t);
+      token.group.position.set(
+        start.x + (end.x - start.x) * e,
+        Math.sin(Math.PI * t) * 6,
+        start.z + (end.z - start.z) * e,
+      );
+      token.group.rotation.y = angle + e * Math.PI * 4;
+    });
+    this.putToken(id, jail, true, false);
+    this.onHit('step');
+  }
+
+  /** Leaves the table: the token shrinks and falls through the board. */
+  async remove(id: string): Promise<void> {
+    const token = this.#tokens.get(id);
+    if (!token) return;
+    this.focus('token', id);
+    const x = token.group.position.x;
+    await this.#tween(1100, (t) => {
+      token.group.position.x = x + Math.sin(t * 40) * 0.06 * (1 - t);
+      token.group.position.y = -easeInOut(t) * 1.7;
+      token.group.rotation.z = easeInOut(t) * 1.1;
+    });
+    token.group.visible = false;
+    token.group.rotation.z = 0;
+  }
+
+  // ---------------------------------------------------------------- dice
+
+  /** Throws the dice from the side of the player; they stop on the given values. */
+  async roll(id: string, values: readonly [number, number]): Promise<void> {
+    this.focus('dice', id);
+    const side = sideOf(this.#tokens.get(id)?.position ?? 0);
+    const angle = sideAngle(side);
+    const up = THREE.Object3D.DEFAULT_UP;
+    const throws = this.#dice.map((die, i) => {
+      const spread = i === 0 ? -1 : 1;
+      const end = new THREE.Vector3(
+        spread * (0.95 + Math.random() * 0.8),
+        0,
+        -0.6 + Math.random() * 1.8,
+      ).applyAxisAngle(up, angle);
+      const start = new THREE.Vector3(
+        spread * 1.6 + (Math.random() - 0.5) * 2,
+        0,
+        10,
+      ).applyAxisAngle(up, angle);
+      const final = dieOrientation(values[i]!, angle + (Math.random() - 0.5) * 1.3);
+      // Rolls forward, around the axis across its path, with some disorder.
+      const axis = new THREE.Vector3(-1, (Math.random() - 0.5) * 0.7, (Math.random() - 0.5) * 0.7)
+        .normalize()
+        .applyAxisAngle(up, angle);
+      const turns = (2.2 + Math.random() * 0.9) * Math.PI * 2;
+      return { die, start, end, final, axis, turns };
+    });
+    const spin = new THREE.Quaternion();
+    let hits = 0;
+    await this.#tween(1250, (t) => {
+      const e = easeOut(t);
+      // Three bounces, lower and lower.
+      const height =
+        t < 0.36
+          ? 4.2 * (1 - (t / 0.36) ** 2)
+          : t < 0.68
+            ? 1.7 * (1 - ((t - 0.52) / 0.16) ** 2)
+            : t < 0.88
+              ? 0.5 * (1 - ((t - 0.78) / 0.1) ** 2)
+              : 0;
+      const landed = [0.36, 0.68, 0.88].filter((at) => t >= at).length;
+      if (landed > hits) {
+        hits = landed;
+        this.onHit('die');
+      }
+      for (const { die, start, end, final, axis, turns } of throws) {
+        die.position.lerpVectors(start, end, e);
+        // A tilted cube is higher than a flat one: keep its corners above the board.
+        const tilt = Math.min(1, (1 - e) * 6);
+        die.position.y = DIE_SIZE / 2 + height + tilt * DIE_SIZE * 0.3;
+        die.quaternion.copy(spin.setFromAxisAngle(axis, -(1 - e) * turns)).multiply(final);
+      }
+    });
+    await this.wait(420);
+  }
+
+  // ---------------------------------------------------------------- effects
+
+  #above(id: string | null): THREE.Vector3 {
+    const token = id === null ? undefined : this.#tokens.get(id);
+    if (!token?.group.visible) return new THREE.Vector3(0, 0.5, 0);
+    return token.group.position.clone().setY(1.1);
+  }
+
+  /** Coins flying from one player to another (null: the bank, in the middle). */
+  async coins(from: string | null, to: string | null, amount: number): Promise<void> {
+    const count = Math.min(16, 4 + Math.floor(amount / 40));
+    const geometry = new THREE.CylinderGeometry(0.2, 0.2, 0.05, 24);
+    const material = new THREE.MeshPhysicalMaterial({
+      color: '#ffc94d',
+      metalness: 1,
+      roughness: 0.22,
+    });
+    const [start, end] = [this.#above(from), this.#above(to)];
+    await Promise.all(
+      Array.from({ length: count }, async (_, i) => {
+        await this.wait(1 + i * 34);
+        if (this.#disposed) return;
+        const coin = new THREE.Mesh(geometry, material);
+        coin.castShadow = true;
+        this.#scene.add(coin);
+        const offset = new THREE.Vector3(Math.random() - 0.5, 0, Math.random() - 0.5);
+        const peak = 2.4 + Math.random() * 1.6;
+        await this.#tween(620, (t) => {
+          coin.position.lerpVectors(start, end, easeInOut(t)).addScaledVector(offset, 1 - t);
+          coin.position.y += Math.sin(Math.PI * t) * peak;
+          coin.rotation.set(t * 11 + i, 0, t * 7);
+        });
+        coin.removeFromParent();
+      }),
+    );
+    geometry.dispose();
+    material.dispose();
+  }
+
+  /** An amount rising above a token. */
+  async float(id: string, text: string, color: string): Promise<void> {
+    const canvas = document.createElement('canvas');
+    [canvas.width, canvas.height] = [512, 160];
+    const context = canvas.getContext('2d')!;
+    context.font = `104px 'Sniglet', system-ui, sans-serif`;
+    context.textAlign = 'center';
+    context.lineWidth = 18;
+    context.lineJoin = 'round';
+    context.strokeStyle = '#1a1020';
+    context.strokeText(text, 256, 118);
+    context.fillStyle = color;
+    context.fillText(text, 256, 118);
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    const material = new THREE.SpriteMaterial({
+      map,
+      transparent: true,
+      depthTest: false,
+      toneMapped: false,
+    });
+    const sprite = new THREE.Sprite(material);
+    const start = this.#above(id);
+    this.#scene.add(sprite);
+    await this.#tween(1500, (t) => {
+      sprite.position.copy(start).setY(1.7 + easeOut(t) * 1.8);
+      const size = 1.1 * easeOut(Math.min(1, t * 5));
+      sprite.scale.set(3.2 * size, size, 1);
+      material.opacity = t < 0.7 ? 1 : (1 - t) / 0.3;
+    });
+    sprite.removeFromParent();
+    map.dispose();
+    material.dispose();
+  }
+
+  /** The end of the game. */
+  async confetti(): Promise<void> {
+    const count = 420;
+    const material = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.6 });
+    const papers = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.22, 0.34), material, count);
+    papers.frustumCulled = false;
+    const palette = ['#ff6b5e', '#ffd46a', '#5fc9f3', '#8fe07f', '#c99bff'];
+    const flakes = Array.from({ length: count }, (_, i) => {
+      papers.setColorAt(i, new THREE.Color(palette[i % palette.length]));
+      return {
+        x: (Math.random() - 0.5) * 26,
+        z: (Math.random() - 0.5) * 26,
+        y: 12 + Math.random() * 16,
+        speed: 2.4 + Math.random() * 2.2,
+        phase: Math.random() * 6.3,
+      };
+    });
+    this.#scene.add(papers);
+    const dummy = new THREE.Object3D();
+    await this.#tween(9000, (t) => {
+      const seconds = t * 9;
+      flakes.forEach((flake, i) => {
+        const y = Math.max(0.03, flake.y - flake.speed * seconds);
+        const flying = y > 0.03 ? seconds : (flake.y - 0.03) / flake.speed;
+        dummy.position.set(
+          flake.x + Math.sin(flying * 2 + flake.phase) * 0.8,
+          y,
+          flake.z + Math.cos(flying * 1.6 + flake.phase) * 0.8,
+        );
+        if (y > 0.03) dummy.rotation.set(flying * 3 + flake.phase, flying * 2, flake.phase);
+        else dummy.rotation.set(-Math.PI / 2, 0, flake.phase);
+        dummy.scale.setScalar(t < 0.9 ? 1 : (1 - t) * 10);
+        dummy.updateMatrix();
+        papers.setMatrixAt(i, dummy.matrix);
+      });
+      papers.instanceMatrix.needsUpdate = true;
+    });
+    papers.removeFromParent();
+    papers.geometry.dispose();
+    papers.dispose();
+    material.dispose();
+  }
+}
+
+/** Dark veil with a stamp, over a mortgaged property. */
+function mortgageTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  [canvas.width, canvas.height] = [320, 512];
+  const context = canvas.getContext('2d')!;
+  context.fillStyle = 'rgb(28 20 38 / 62%)';
+  context.fillRect(0, 0, 320, 512);
+  context.translate(160, 290);
+  context.rotate(-0.75);
+  context.strokeStyle = context.fillStyle = '#ff9d8c';
+  context.lineWidth = 7;
+  context.strokeRect(-165, -38, 330, 76);
+  context.font = `44px 'Sniglet', system-ui, sans-serif`;
+  context.textAlign = 'center';
+  context.fillText('HYPOTHÈQUE', 0, 16);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}

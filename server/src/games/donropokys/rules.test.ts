@@ -296,6 +296,12 @@ describe('buildings and mortgages', () => {
     expect(cash(state, 'ann')).toBe(1200 + mortgageValue(at(PINK[1]!)) - redeemCost(at(PINK[1]!)));
   });
 
+  it('asks exactly ten percent more to lift a mortgage, rounded up', () => {
+    const priced = (price: number) => ({ kind: 'station', name: 'x', price }) as const;
+    expect(redeemCost(priced(400))).toBe(220);
+    expect(redeemCost(priced(150))).toBe(83);
+  });
+
   it('breaks a hotel down to the houses the bank has left', () => {
     const state = table();
     own(state, 'ann', ...BROWN);

@@ -15,3 +15,31 @@
   background: rgb(30 18 22 / 84%);
   box-shadow: var(--shadow-button);
 }
+
+/* Games covering the whole window: the host controls float at the top. */
+.immersive {
+  --host-bar: 0px;
+}
+
+.immersive .hostBar {
+  position: fixed;
+  z-index: 20;
+  top: 10px;
+  left: 50%;
+  justify-content: center;
+  width: max-content;
+  max-width: calc(100vw - 20px);
+  padding: 5px 10px;
+  transform: translateX(-50%);
+  backdrop-filter: blur(8px);
+}
+
+.immersive:has(.hostBar) {
+  --host-bar: 52px;
+}
+
+@media (max-width: 1000px) {
+  .immersive .hostBar > span:first-child {
+    display: none;
+  }
+}

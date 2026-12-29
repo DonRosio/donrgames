@@ -1,6 +1,7 @@
 import type { AnyGameDefinition } from '../core/engine/types.ts';
 import { amongLegendsGame } from './among-legends/index.ts';
 import { defusalGame } from './defusal/index.ts';
+import { donropokysGame } from './donropokys/index.ts';
 import { dubbingGame } from './dubbing/index.ts';
 import { incognitoGame } from './incognito/index.ts';
 import { whosMostGame } from './whos-most/index.ts';
@@ -12,4 +13,5 @@ export const games: readonly AnyGameDefinition[] = [
   defusalGame,
   whosMostGame,
   incognitoGame,
+  donropokysGame,
 ];

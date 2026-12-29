@@ -155,7 +155,18 @@ rsync -avz --delete content/incognito/selection.txt mini-jeux@server:mini-jeux/c
 ssh mini-jeux@server systemctl --user restart mini-jeux   # re-reads selection.txt at start-up
 ```
 
-Without these folders, the games are displayed but cannot be started ("no question left"). Do this
+Donropokys is a **locked** game: it only appears once its password is in the server's `.env` (never
+in the repository). Its board file is optional: without it, the default board is used (see
+`architecture.md` §7 sexies).
+
+```bash
+ssh mini-jeux@server nano mini-jeux/current/.env   # add: GAME_PASSWORDS=donropokys=<password>
+ssh mini-jeux@server mkdir -p mini-jeux/current/content/donropokys
+rsync -avz content/donropokys/board.json mini-jeux@server:mini-jeux/current/content/donropokys/
+ssh mini-jeux@server systemctl --user restart mini-jeux   # re-reads .env and board.json
+```
+
+Without the other folders, the games are displayed but cannot be started ("no question left"). Do this
 copy **before** `git push prod main`: the push already restarts the server, a single time.
 
 The **fonts** are not in the repository either (their licences do not allow redistributing them,

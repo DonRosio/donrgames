@@ -480,7 +480,7 @@ Common helpers: `Barrier` (who has finished, complete with respect to the awaite
 
 - **Errors**: the response only contains `{ error: CODE }`; stack traces only appear in dev.
 - **Logs** (pino, standard output): method, route pattern, status, duration, internal room id. Never an IP, a nickname, a token, a room code or a request body.
-- **Configuration** (environment variables validated by zod): `NODE_ENV`, `HOST`, `PORT`, `PUBLIC_ORIGIN`, `TRUST_PROXY`, `CONTENT_DIR`, `LOG_LEVEL`, as well as the limits.
+- **Configuration** (environment variables validated by zod): `NODE_ENV`, `HOST`, `PORT`, `PUBLIC_ORIGIN`, `TRUST_PROXY`, `CONTENT_DIR`, `LOG_LEVEL`, `GAME_PASSWORDS` (locked games), as well as the limits.
 
 ## 5. Client foundation
 
@@ -884,6 +884,18 @@ Cooperative game for exactly 4 players (`playerCounts: [4]`), inspired by _Keep 
 - **Reveal**: each `next` of the host unmasks one player (the first name appears a moment after the player), then the last one ends the game. 1 point per correct link; the unmasked pairs are the only place where the mapping is sent.
 - **Questions**: **text** content (`content/incognito/selection.txt`, 160 characters max, outside git; `selection.example.txt` is the committed example). The setting "Questions" defaults to 30 and is bounded by `contentLeft`. The game is `replayable: false` but declares `usageLabel: '3 parties par salon'` (a generic field of `GameMeta`: the badge replaces "à usage unique"): with 90 questions, a room plays three games before the list is exhausted.
 - **Tests**: `server/src/games/incognito/incognito.test.ts` (rules, secrecy of the views, disconnections, scores) and `tests/e2e/incognito.spec.ts` (a full game with four players).
+
+## 7 sexies. Donropokys (`donropokys`)
+
+2 to 6 players around a property-trading board: 40 spaces, two dice, streets by colour group, stations, utilities, houses and hotels, mortgages, two decks of cards, jail, auctions, trades, bankruptcy. Two phases: `playing` (its `step` says what the table waits for: `roll`, `buy`, `auction`, `card`, `end`) → `over` → `ctx.end(scores)`.
+
+- **Locked game**: `meta.locked` (a generic field of `GameMeta`). Creating or joining a room takes the password of `GAME_PASSWORDS` (`game-id=password`, separated by commas). Without a password configured the game is not registered at all: neither in the catalogue nor playable. `server/src/core/lib/game-locks.ts` compares digests in constant time; 10 wrong guesses block the address for 10 minutes. The home page asks for the password when a locked game is chosen, or when the server says that the room needs one, and remembers the right one on the device.
+- **Board file**: `content/donropokys/board.json` (outside git) replaces the default board, an original walk through Paris (`DEFAULT_BOARD` in `server/src/games/donropokys/board.ts`, which is also the example of the format). It holds names, prices, rents, colours and cards, and is checked by zod at startup and by `npm run content:check`; a broken file is reported and the default board is used. This is the generic `data` option of a game definition (`{ file, parse }` → `ctx.data`). The cards of the decks are never sent to the players, only the one just drawn.
+- **Rules**: `rules.ts`, functions over one mutable state that receive the time and the randomness, without network nor timers; `index.ts` checks who may do what, arms the timers (`auction`, `card`, `absent`) and builds the views. A player who cannot pay gets a **debt**: the game waits for them to sell or mortgage, and `bankrupt` is only accepted when even that would not be enough. Settings: starting cash (1250), end (last standing, time or rounds: a limit only applies between two rounds), auctions, double salary when landing on the first space, taxes and fines won on the free parking.
+- **Absent players**: once no longer awaited (60 s), the server plays the most cautious move for them every 2.5 s; "Passer à la suite" does the same for whoever is holding the game up; someone who leaves goes bankrupt to the bank.
+- **Events**: the view holds the last 80 events (`seq` numbers). The client's `director.ts` plays the new ones one after the other on the 3D scene, and what the page shows (cash, current player) follows the animations. Too many events late (page in the background, reconnection): it jumps to the present.
+- **3D**: three.js, loaded only when a game starts (`scene/`). Everything is made in code: board drawn on a canvas (colours + gilding), tokens, buildings, dice, city, sounds. No image, no third party. `stage.ts` draws and animates what it is told and knows no rule; it lowers its own quality when the images per second stay low. Without WebGL the game stays playable with the buttons. The game declares `immersive: true` (generic: it covers the window, the host controls float at the top).
+- **Tests**: `rules.test.ts` (each rule, with chosen dice), `donropokys.test.ts` (actions, absences, and whole random games checked after every move: `DONROPOKYS_GAMES=1000 npx vitest run donropokys` to look for rare cases), `scene/layout.test.ts` and `tests/e2e/donropokys.spec.ts`.
 
 ## 8. Security: requirement → mechanism
 

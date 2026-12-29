@@ -3,7 +3,7 @@
 import { buildApp } from '../../server/src/app.ts';
 import { loadConfig } from '../../server/src/config.ts';
 import { loadContentLibrary } from '../../server/src/core/content/library.ts';
-import { E2E_ORIGIN, E2E_PORT } from './env.ts';
+import { E2E_GAME_PASSWORD, E2E_ORIGIN, E2E_PORT } from './env.ts';
 
 const config = loadConfig({
   NODE_ENV: 'production',
@@ -12,6 +12,7 @@ const config = loadConfig({
   PUBLIC_ORIGIN: E2E_ORIGIN,
   CONTENT_DIR: process.env.CONTENT_DIR,
   LOG_LEVEL: 'warn',
+  GAME_PASSWORDS: `donropokys=${E2E_GAME_PASSWORD}`,
 });
 
 const library = loadContentLibrary(config.contentDir, 'dubbing');

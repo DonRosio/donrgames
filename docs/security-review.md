@@ -72,13 +72,25 @@ Verified: the first-name ↔ player mapping is never in a view before the unmask
 | A player can reveal his first name in his answers (a rule of the game, not a flaw). | —        | Part of the game: the others try to guess from the writing. |
 | An offensive answer is shown to everybody.                                          | Low      | Kick by the host; game among friends.                       |
 
-## 7. Repository security
+## 7. Review of locked games and "Donropokys" (donropokys, December 2026)
+
+New surface: a password per locked game (`GAME_PASSWORDS`), a JSON board file read at startup, trades between players, a 3D scene (three.js, bundled and served by the site).
+
+Verified: the password is asked by the server both to create and to join (tests); digests are compared in constant time; 10 wrong guesses block the address for 10 minutes, even with the right password afterwards; a locked game without a password is not offered (forgetting it does not open it); a malformed variable stops the startup without repeating its value; the password is never logged. The decks are not in the views. Every amount, space and player of an action is a strict zod schema, then checked against the state; a trade is checked when proposed **and** when accepted. 2,400 random games did not break the invariants (cash never negative, bank stock, cards, ownership). The CSP is unchanged.
+
+| Remaining risk                                                                               | Severity | Current or possible countermeasure                                              |
+| -------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------- |
+| The password is shared among friends and kept in the browser's storage: it can be passed on. | Low      | An entry code, not an account: change `GAME_PASSWORDS` and restart to renew it. |
+| Guessing from many addresses.                                                                | Low      | Choose a password that is not a common word; the limits apply per address.      |
+| Two players can agree to give everything to each other.                                      | —        | A rule of the game among friends, not a flaw.                                   |
+
+## 8. Repository security
 
 - **Before each commit** (`.githooks/pre-commit`, enabled by `npm install`): gitleaks looks for a secret in the staged changes, Prettier checks the format of the staged files. A commit that fails is refused.
 - **GitHub Actions** (`.github/workflows/ci.yml`), at each push to `main` and **every Monday**: `npm run check`, build, `npm audit`, gitleaks over the whole history. A failure sends an e-mail to the repository's author: that is how a vulnerability discovered in an existing dependency is reported without anybody pushing. Actions pinned by SHA fingerprint, read-only token.
 - **Dependabot** (`.github/dependabot.yml`) keeps the fingerprints of the actions up to date. The npm dependencies are not updated through pull requests (the project commits to `main`): the weekly audit and Dependabot's alerts (repository setting) give warning.
 
-## 8. Limits of the tests
+## 9. Limits of the tests
 
 - The microphone is simulated (Chrome's beep): the tests prove the complete chain (recording, upload, decoding and playback of the takes at each player, votes, ranking), not the quality of the audio/video sync, which remains to be judged by ear.
 - The tests use the shortest valid video of `content/dubbing`: without a video, they do not start.

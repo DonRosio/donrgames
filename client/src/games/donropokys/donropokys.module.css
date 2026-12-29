@@ -1,0 +1,800 @@
+/* The board covers the window; the panels float over it. */
+.table {
+  position: fixed;
+  z-index: 10;
+  inset: 0;
+  overflow: hidden;
+  background: #2a1a2c;
+}
+
+.scene {
+  position: absolute;
+  inset: 0;
+}
+
+.scene canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+
+.scene canvas:active {
+  cursor: grabbing;
+}
+
+/* A soft vignette, to bring the eye to the board. */
+.scene::after {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at center, transparent 58%, rgb(20 8 24 / 55%));
+  content: '';
+  pointer-events: none;
+}
+
+.loading {
+  position: absolute;
+  z-index: 1;
+  top: 45%;
+  left: 50%;
+  max-width: 34ch;
+  transform: translate(-50%, -50%);
+  text-align: center;
+}
+
+.dot {
+  display: inline-block;
+  flex: none;
+  width: 0.75em;
+  height: 0.75em;
+  border: 2px solid rgb(255 255 255 / 75%);
+  border-radius: 50%;
+  background: var(--player);
+}
+
+/* ---- panels ---- */
+
+.panel,
+.offer,
+.auction,
+.bar,
+.final,
+.player,
+.status,
+.journal,
+.tools button {
+  border: 1px solid rgb(255 226 170 / 26%);
+  background: rgb(33 20 34 / 84%);
+  box-shadow: 0 10px 26px rgb(10 2 14 / 45%);
+  backdrop-filter: blur(10px);
+}
+
+.left {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  display: grid;
+  gap: 8px;
+  width: 232px;
+}
+
+.players {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.player {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 1px 8px;
+  align-items: center;
+  width: 100%;
+  padding: 8px 12px;
+  border-left: 5px solid var(--player);
+  border-radius: 14px;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    transform 0.25s,
+    box-shadow 0.25s;
+}
+
+.playing {
+  transform: translateX(8px);
+  box-shadow:
+    0 0 0 2px var(--player),
+    0 0 26px color-mix(in srgb, var(--player) 55%, transparent);
+}
+
+.ruined {
+  opacity: 0.5;
+  filter: grayscale(0.9);
+}
+
+.playerName {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  min-width: 0;
+}
+
+.playerName b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.playerName small {
+  color: var(--accent);
+}
+
+.cash {
+  font-family: var(--font-rounded);
+  font-size: 1.15rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.playerInfo {
+  grid-column: 1 / -1;
+  color: var(--text-muted);
+  font-size: 0.76rem;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  gap: 3px;
+  margin-top: 3px;
+}
+
+.chips i {
+  width: 11px;
+  height: 14px;
+  border: 1px solid rgb(0 0 0 / 45%);
+  border-radius: 3px;
+  background: var(--group);
+}
+
+.chips .chipOff {
+  opacity: 0.35;
+}
+
+.status {
+  justify-self: start;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 0.85rem;
+}
+
+.tools {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+  max-width: calc(50vw - 235px);
+}
+
+.tools button {
+  padding: 6px 11px;
+  border-radius: 999px;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.86rem;
+  cursor: pointer;
+}
+
+.tools button:hover,
+.tools button[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+
+.right {
+  position: absolute;
+  top: 104px;
+  right: 12px;
+  display: grid;
+  align-content: start;
+  gap: 10px;
+  width: 320px;
+  max-height: calc(100% - 124px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.right:empty {
+  display: none;
+}
+
+.panel {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 18px;
+  animation: slide 0.25s ease-out;
+}
+
+@keyframes slide {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+
+.panelHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.panelHead h2 {
+  font-size: 1.1rem;
+}
+
+.close {
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 12%);
+  color: var(--text);
+  font-size: 1.3rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.panel > .close {
+  position: absolute;
+  z-index: 1;
+  top: 6px;
+  right: 6px;
+  background: rgb(20 10 24 / 80%);
+}
+
+/* ---- title deed ---- */
+
+.deed {
+  overflow: hidden;
+  border-radius: 12px;
+  background: #fbf2dc;
+  box-shadow:
+    inset 0 0 0 5px #fbf2dc,
+    inset 0 0 0 6px #c79a4a;
+  color: #2a1b22;
+}
+
+.deedHead {
+  padding: 12px 40px 10px;
+  background: var(--group);
+  color: #fff;
+  text-align: center;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 65%);
+}
+
+.deedHead span {
+  font-size: 0.72rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.deedTitle {
+  font-family: var(--font-rounded);
+  font-size: 1.2rem;
+  font-weight: 400;
+}
+
+.deed > .deedTitle {
+  padding: 16px 40px 0 16px;
+}
+
+.rents {
+  width: calc(100% - 32px);
+  margin: 8px 16px 0;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.rents caption {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+
+.rents th {
+  padding: 2px 6px;
+  font-weight: 500;
+  text-align: left;
+}
+
+.rents td {
+  padding: 2px 6px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  text-align: right;
+}
+
+.activeRent {
+  background: #ffd98a;
+}
+
+.deedNote {
+  padding: 8px 16px;
+  color: #6a4b32;
+  font-size: 0.82rem;
+}
+
+.deedOwner {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  padding: 0 16px 14px;
+  font-weight: 700;
+}
+
+.manage {
+  display: grid;
+  gap: 6px;
+}
+
+.manage:empty {
+  display: none;
+}
+
+.owned {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.owned li {
+  display: grid;
+  gap: 8px;
+}
+
+.owned li > button {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 10px;
+  border: 1px solid rgb(255 226 170 / 20%);
+  border-radius: 10px;
+  background: rgb(255 255 255 / 7%);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.owned li > button:hover {
+  background: rgb(255 255 255 / 14%);
+}
+
+.spaceName i {
+  display: inline-block;
+  width: 12px;
+  height: 15px;
+  margin-right: 4px;
+  border-radius: 3px;
+  background: var(--group);
+  vertical-align: -2px;
+}
+
+/* ---- bottom of the screen ---- */
+
+.bottom {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+  width: max-content;
+  max-width: min(680px, calc(100vw - 24px));
+  transform: translateX(-50%);
+}
+
+.bar {
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+  padding: 12px 20px;
+  border-radius: 20px;
+  text-align: center;
+  animation: rise 0.25s ease-out;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+}
+
+.barAlert {
+  border-color: var(--danger);
+}
+
+.waiting {
+  color: var(--text-muted);
+}
+
+.barButtons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: center;
+}
+
+.big {
+  padding: 12px 30px;
+  font-size: 1.15rem;
+}
+
+.toast {
+  padding: 8px 16px;
+  border-radius: 12px;
+  background: #7a2230;
+  color: #fff;
+  font-weight: 600;
+}
+
+.auction {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  padding: 14px;
+  border-radius: 20px;
+  animation: rise 0.25s ease-out;
+}
+
+.auction .deed {
+  width: 230px;
+  font-size: 0.85rem;
+}
+
+.auctionSide {
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  min-width: 250px;
+  text-align: center;
+}
+
+.auctionSide h2 {
+  color: var(--accent-strong);
+  font-family: var(--font-title);
+  font-size: 1.5rem;
+  font-weight: 400;
+}
+
+.countdown {
+  font-family: var(--font-rounded);
+  font-size: 1.7rem;
+  line-height: 1;
+}
+
+.urgent {
+  color: var(--danger);
+}
+
+.bid strong {
+  color: var(--accent-strong);
+  font-size: 1.3rem;
+}
+
+.raises {
+  display: flex;
+  gap: 6px;
+}
+
+.raises button {
+  padding: 10px 13px;
+}
+
+/* ---- drawn card ---- */
+
+.cardStage {
+  position: absolute;
+  top: 46%;
+  left: 50%;
+  perspective: 1100px;
+  transform: translate(-50%, -50%);
+}
+
+.drawn {
+  display: grid;
+  gap: 14px;
+  justify-items: center;
+  width: min(400px, calc(100vw - 32px));
+  min-height: 230px;
+  padding: 24px 28px 20px;
+  border: 6px solid #fbf2dc;
+  border-radius: 18px;
+  color: #2a1b22;
+  box-shadow: 0 26px 60px rgb(8 0 12 / 65%);
+  text-align: center;
+  animation: flip 0.75s cubic-bezier(0.2, 1.1, 0.4, 1);
+}
+
+.drawn h3 {
+  font-family: var(--font-title);
+  font-size: 1.6rem;
+  font-weight: 400;
+}
+
+.drawn p {
+  align-self: center;
+  font-size: 1.12rem;
+  font-weight: 600;
+}
+
+.chance {
+  background: linear-gradient(160deg, #ffd9a6, #ff9a6b);
+}
+
+.chest {
+  background: linear-gradient(160deg, #d6ecff, #8fbdf0);
+}
+
+@keyframes flip {
+  from {
+    opacity: 0;
+    transform: translateY(-160px) rotateY(-190deg) scale(0.35);
+  }
+}
+
+/* ---- trades ---- */
+
+.partners {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.partners button {
+  padding: 5px 12px;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 10%);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.partners button[aria-checked='true'] {
+  border-color: var(--player);
+}
+
+.sides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.side {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid rgb(255 226 170 / 22%);
+  border-radius: 12px;
+  font-size: 0.82rem;
+}
+
+.side input[type='number'] {
+  padding: 6px 8px;
+}
+
+.pick {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 0;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.pick input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+.offers {
+  display: grid;
+  gap: 10px;
+}
+
+.offer {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-color: var(--accent);
+  border-radius: 18px;
+  font-size: 0.88rem;
+  animation: slide 0.25s ease-out;
+}
+
+.offer h4 {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.offer ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* ---- journal and end ---- */
+
+.journal {
+  position: absolute;
+  bottom: 14px;
+  left: 12px;
+  display: grid;
+  gap: 4px;
+  width: 270px;
+  max-height: 178px;
+  margin: 0;
+  padding: 10px 12px;
+  overflow-y: auto;
+  border-radius: 14px;
+  font-size: 0.8rem;
+  list-style: none;
+  scrollbar-width: thin;
+}
+
+.journal li {
+  padding-left: 8px;
+  border-left: 3px solid var(--player);
+}
+
+.final {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  gap: 16px;
+  justify-items: center;
+  width: min(460px, calc(100vw - 24px));
+  padding: 26px;
+  border-radius: 24px;
+  text-align: center;
+  transform: translate(-50%, -50%);
+}
+
+.final h2 {
+  color: var(--accent-strong);
+  font-family: var(--font-title);
+  font-size: 1.7rem;
+  font-weight: 400;
+}
+
+.final ol {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.final li {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 8%);
+}
+
+.final li span {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+/* ---- narrow windows ---- */
+
+@media (max-width: 1000px) {
+  .left {
+    top: calc(var(--host-bar) + 8px);
+    right: 8px;
+    left: 8px;
+    width: auto;
+  }
+
+  .players {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding: 4px 4px 6px;
+  }
+
+  .player {
+    grid-template-columns: 1fr;
+    min-width: 128px;
+    padding: 6px 10px;
+  }
+
+  .playing {
+    transform: none;
+  }
+
+  .playerInfo {
+    display: none;
+  }
+
+  .tools {
+    top: auto;
+    right: 8px;
+    bottom: 8px;
+    left: 8px;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    max-width: none;
+    overflow-x: auto;
+  }
+
+  .tools button {
+    flex: none;
+  }
+
+  .bottom {
+    bottom: 56px;
+  }
+
+  .right {
+    top: auto;
+    right: 8px;
+    bottom: 150px;
+    left: 8px;
+    justify-content: center;
+    width: auto;
+    max-height: 48%;
+  }
+
+  .panel,
+  .offer {
+    width: min(360px, calc(100vw - 16px));
+  }
+
+  .journal {
+    bottom: 160px;
+    max-height: 120px;
+  }
+
+  .auction .deed {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel,
+  .offer,
+  .bar,
+  .auction,
+  .drawn {
+    animation: none;
+  }
+}

@@ -101,6 +101,15 @@ describe('actions', () => {
     expect(game.act(b, 'accept', { id })).toEqual({ ok: false, error: 'TRADE_GONE' });
   });
 
+  it('let the host, and only the host, stop and rank', () => {
+    const game = start();
+    expect(game.act('bob', 'finish')).toEqual({ ok: false, error: 'NOT_HOST' });
+    expect(game.act('ann', 'finish')).toEqual({ ok: true });
+    expect(game.view('bob')).toMatchObject({ phase: 'over' });
+    expect(game.act('ann', 'close')).toEqual({ ok: true });
+    expect(game.ranking).toHaveLength(3);
+  });
+
   it('refuse a bankruptcy that can still be avoided', () => {
     const game = start();
     const me = turnOf(game);

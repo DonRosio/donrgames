@@ -134,7 +134,7 @@ const chance: Space = { kind: 'card', name: 'Imprévu', deck: 'chance' };
 const chest: Space = { kind: 'card', name: 'Cagnotte', deck: 'chest' };
 
 const money = (text: string, value: number): Card => ({
-  text,
+  text: `${text} (${value > 0 ? '+' : '−'} ${Math.abs(value)} €)`,
   effect: { type: 'money', amount: value },
 });
 

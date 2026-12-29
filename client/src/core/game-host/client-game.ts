@@ -55,6 +55,11 @@ export interface ClientGame<C extends GameContract, V extends { phase: PhaseOf<C
    * next, so it can keep state across phases (e.g. play a transition when the round changes).
    */
   frame?: ComponentType<{ view: V; children: ReactNode }>;
+  /**
+   * true: the game covers the whole window (its screens are `position: fixed`), and the host
+   * controls float above it, at the top. `--host-bar` is the height to leave free there.
+   */
+  immersive?: true;
 }
 
 // The registry holds games of different types; each game module stays precisely typed.

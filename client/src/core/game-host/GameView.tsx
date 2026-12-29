@@ -77,7 +77,7 @@ export function GameView({ room, envelope, session }: GameViewProps) {
   );
 
   return (
-    <div className={styles.view}>
+    <div className={game.immersive ? `${styles.view} ${styles.immersive}` : styles.view}>
       {isHost && <HostBar session={session} />}
       {game.frame ? <Frame view={envelope.view}>{screen}</Frame> : screen}
     </div>
