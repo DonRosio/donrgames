@@ -29,7 +29,7 @@ function finishOf(material: THREE.MeshStandardMaterial): THREE.MeshStandardMater
 }
 
 /** Merges the parts of a model, whose origin is on the board. */
-export function bake(source: THREE.Object3D): THREE.Group {
+function bake(source: THREE.Object3D): THREE.Group {
   source.updateMatrixWorld(true);
   const parts = new Map<THREE.MeshStandardMaterial, THREE.BufferGeometry[]>();
   source.traverse((object) => {
@@ -61,10 +61,10 @@ export const lathe = (points: readonly (readonly [number, number])[], segments =
     segments,
   );
 
-export const matte = (color: string, roughness = 0.6) =>
+const matte = (color: string, roughness = 0.6) =>
   new THREE.MeshStandardMaterial({ color, roughness });
 
-export const metal = (color: string) =>
+const metal = (color: string) =>
   new THREE.MeshStandardMaterial({ color, metalness: 1, roughness: 0.24 });
 
 // ---------------------------------------------------------------- tokens

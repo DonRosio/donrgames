@@ -8,7 +8,7 @@ import { createMonuments } from './monuments.ts';
 import { createPaints, ORDER, seeded, STREETS } from './paint.ts';
 import { createRiver } from './river.ts';
 import { createSky } from './sky.ts';
-import { createTable, FLAMES } from './table.ts';
+import { createTable } from './table.ts';
 
 // What is around the board: a terrace table at golden hour, above the rooftops of Paris.
 
@@ -73,7 +73,7 @@ export function addTerrace(scene: THREE.Scene): Terrace {
     tower,
     createStreets(paints.surface),
     createSky(),
-    createLights([...sparkles(tower), ...FLAMES.map(flame)], paints.lights),
+    createLights(sparkles(tower), paints.lights),
   );
 
   const live = (seconds: number) => {
@@ -87,8 +87,6 @@ export function addTerrace(scene: THREE.Scene): Terrace {
 
 const TOWER = new THREE.Vector3(-26, STREETS, -150);
 const TOWER_HEIGHT = 50;
-
-const flame = (place: THREE.Vector3): Light => ({ place, size: 2.6, phase: 0 });
 
 /** Lamps all over the iron, each one flashing at its own moment. */
 function sparkles(tower: THREE.Object3D): Light[] {
