@@ -71,8 +71,33 @@ export function spaceAt(point: Point): number | null {
   return null;
 }
 
+/** Something with a volume, standing on the board. */
+export interface Box extends Point {
+  /** Turn around its middle. */
+  angle: number;
+  width: number;
+  height: number;
+  depth: number;
+}
+
+const DECK = { width: 3.3, height: 0.42, depth: 2.2 };
 /** On a printed board, the piles of cards lie across two opposite corners, this far away. */
 export const DECK_PLACE = 5.3;
+
+/** The two piles of cards: on their printed places, or loosely laid under the title. */
+export function deckBoxes(printed: boolean): Record<'chance' | 'chest', Box> {
+  if (printed) {
+    const angle = Math.PI / 4;
+    return {
+      chance: { x: DECK_PLACE, z: DECK_PLACE, angle, ...DECK },
+      chest: { x: -DECK_PLACE, z: -DECK_PLACE, angle, ...DECK },
+    };
+  }
+  return {
+    chance: { x: -5.9, z: -6.3, angle: 0.35, ...DECK },
+    chest: { x: 5.9, z: -6.3, angle: -0.35, ...DECK },
+  };
+}
 
 export type Direction = 'up' | 'down' | 'left' | 'right';
 const VECTORS: Record<Direction, Point> = {

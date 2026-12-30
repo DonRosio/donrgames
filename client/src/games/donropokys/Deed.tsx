@@ -6,7 +6,9 @@ import {
 } from '@mini-jeux/shared/games/donropokys-board';
 import type { DonropokysView } from '@mini-jeux/shared/games/donropokys';
 import type { TableAct } from './TableScreen.tsx';
-import { colorOf, formatMoney, nameOf } from './look.ts';
+import { Icon } from './Icon.tsx';
+import { utilityIcon } from './icons.ts';
+import { colorOf, formatMoney, inkOn, nameOf } from './look.ts';
 import { colorVars } from './css-vars.ts';
 import styles from './donropokys.module.css';
 
@@ -19,66 +21,66 @@ export function Deed({ view, index }: { view: DonropokysView; index: number }) {
   if (!isProperty(space)) {
     return (
       <article className={styles.deed}>
-        <h3 className={styles.deedTitle}>{space.name}</h3>
-        <p className={styles.deedNote}>{aboutSpace(view, index)}</p>
+        <div className={styles.titleDeed}>
+          <header className={styles.deedPicture}>
+            {space.kind === 'card' &&
+              (space.deck === 'chest' ? <Icon name="chest" /> : <b className={styles.mark}>?</b>)}
+            <h3>{space.name}</h3>
+          </header>
+          <p className={styles.deedNote}>{aboutSpace(view, index)}</p>
+        </div>
       </article>
     );
   }
-  const group = space.kind === 'street' ? board.groups[space.group] : undefined;
   const complete = ownsGroup(board, deeds, index);
   const houses = deed?.houses ?? 0;
   const owned = deed?.owner ?? null;
-  const same = board.spaces.filter(
-    (other, i) => other.kind === space.kind && owned !== null && deeds[i]?.owner === owned,
-  ).length;
-  const rows: { label: string; value: string; active: boolean }[] =
-    space.kind === 'street'
-      ? [
-          { label: 'Terrain nu', value: money(space.rents[0]!), active: houses === 0 && !complete },
-          {
-            label: 'Groupe complet',
-            value: money(space.rents[0]! * 2),
-            active: houses === 0 && complete,
-          },
-          ...space.rents.slice(1).map((rent, i) => ({
-            label: i === 4 ? 'Hôtel' : `${i + 1} maison${i > 0 ? 's' : ''}`,
-            value: money(rent),
-            active: houses === i + 1,
-          })),
-        ]
-      : space.kind === 'station'
-        ? board.stationRents.map((rent, i) => ({
-            label: `${i + 1} gare${i > 0 ? 's' : ''}`,
-            value: money(rent),
-            active: same === i + 1,
-          }))
-        : board.utilityFactors.map((factor, i) => ({
-            label: `${i + 1} compagnie${i > 0 ? 's' : ''}`,
-            value: `${factor} × les dés`,
-            active: same === i + 1,
-          }));
   return (
-    <article className={styles.deed} style={colorVars({ '--group': group?.color ?? '#2b3350' })}>
-      <header className={styles.deedHead}>
-        <span>{group?.name ?? (space.kind === 'station' ? 'Gare' : 'Compagnie')}</span>
-        <h3 className={styles.deedTitle}>{space.name}</h3>
-      </header>
-      <table className={styles.rents}>
-        <caption>Loyers</caption>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.label} className={owned && row.active ? styles.activeRent : undefined}>
-              <th scope="row">{row.label}</th>
-              <td>{row.value}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className={styles.deedNote}>
-        Prix {money(space.price)}
-        {space.kind === 'street' && ` · maison ou hôtel ${money(space.house)}`} · hypothèque{' '}
-        {money(mortgageValue(space))}
-      </p>
+    <article className={styles.deed}>
+      <div className={styles.titleDeed}>
+        {space.kind === 'street' ? (
+          <header
+            className={styles.deedHead}
+            style={{
+              background: board.groups[space.group]!.color,
+              color: inkOn(board.groups[space.group]!.color),
+            }}
+          >
+            <span>Titre de propriété</span>
+            <h3>{space.name}</h3>
+          </header>
+        ) : (
+          <header className={styles.deedPicture}>
+            <Icon name={space.kind === 'station' ? 'train' : utilityIcon(space.name)} />
+            <h3>{space.name}</h3>
+          </header>
+        )}
+        <table className={styles.rents}>
+          <caption>Loyers</caption>
+          <tbody>
+            {rentsOf(view, index).map(({ label, value, active }) => (
+              <tr key={label} className={active ? styles.activeRent : undefined}>
+                <th scope="row">{label}</th>
+                <td>{value}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <dl className={styles.deedCosts}>
+          <dt>Prix d’achat</dt>
+          <dd>{money(space.price)}</dd>
+          {space.kind === 'street' && (
+            <>
+              <dt>Une maison</dt>
+              <dd>{money(space.house)}</dd>
+              <dt>Un hôtel</dt>
+              <dd>{money(space.house)} + 4 maisons</dd>
+            </>
+          )}
+          <dt>Hypothèque</dt>
+          <dd>{money(mortgageValue(space))}</dd>
+        </dl>
+      </div>
       <p className={styles.deedOwner}>
         {owned === null ? (
           'À vendre'
@@ -87,11 +89,60 @@ export function Deed({ view, index }: { view: DonropokysView; index: number }) {
             <i style={colorVars({ '--player': colorOf(view, owned) })} className={styles.dot} />
             {nameOf(view, owned)}
             {deed?.mortgaged && ' · hypothéqué, aucun loyer'}
+            {!deed?.mortgaged && complete && houses === 0 && ' · couleur complète'}
           </>
         )}
       </p>
     </article>
   );
+}
+
+interface Rent {
+  label: string;
+  value: string;
+  /** What a visitor pays now. */
+  active: boolean;
+}
+
+function rentsOf({ board, deeds }: DonropokysView, index: number): Rent[] {
+  const space = board.spaces[index]!;
+  const deed = deeds[index];
+  const owned = deed?.owner ?? null;
+  const due = owned !== null && !deed?.mortgaged;
+  const money = (amount: number) => formatMoney(amount, board.currency);
+  if (space.kind === 'street') {
+    const houses = deed?.houses ?? 0;
+    const complete = ownsGroup(board, deeds, index);
+    const [bare, ...built] = space.rents;
+    return [
+      { label: 'Loyer', value: money(bare!), active: due && houses === 0 && !complete },
+      {
+        label: 'Couleur complète',
+        value: money(bare! * 2),
+        active: due && houses === 0 && complete,
+      },
+      ...built.map((rent, i) => ({
+        label: i === 4 ? 'Avec un HÔTEL' : `Avec ${i + 1} maison${i > 0 ? 's' : ''}`,
+        value: money(rent),
+        active: due && houses === i + 1,
+      })),
+    ];
+  }
+  const same = board.spaces.filter(
+    (other, i) => other.kind === space.kind && owned !== null && deeds[i]?.owner === owned,
+  ).length;
+  if (space.kind === 'station') {
+    return board.stationRents.map((rent, i) => ({
+      label: i === 0 ? 'Loyer' : `Avec ${i + 1} gares`,
+      value: money(rent),
+      active: due && same === i + 1,
+    }));
+  }
+  return board.utilityFactors.map((factor, i) => ({
+    label: `Avec ${i + 1} compagnie${i > 0 ? 's' : ''}`,
+    value: `${factor} × les dés`,
+    active: due && same === i + 1,
+  }));
 }
 
 function aboutSpace(view: DonropokysView, index: number): string {

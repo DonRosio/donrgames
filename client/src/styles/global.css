@@ -85,7 +85,7 @@ label {
   min-height: 44px;
   padding: 10px 22px;
   border: 1px solid rgb(255 232 170 / 35%);
-  border-radius: 999px;
+  border-radius: var(--radius-button);
   background: linear-gradient(180deg, #57413b, var(--surface-raised));
   box-shadow: var(--shadow-button);
   color: var(--text);

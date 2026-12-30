@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createEiffelTower } from './eiffel.ts';
+import { createMonuments, isOpen } from './monuments.ts';
 
 // What is around the board: a terrace table at golden hour, above the rooftops of Paris.
 
@@ -118,7 +119,12 @@ export function addTerrace(scene: THREE.Scene): void {
   tower.scale.setScalar(TOWER_HEIGHT);
   // Seen from a corner: two of its faces show.
   tower.rotation.y = 0.5;
-  scene.add(tower);
+  const monuments = createMonuments();
+  monuments.position.y = STREETS;
+  monuments.traverse((object) => (object.renderOrder = ORDER.city));
+  // A group of its own would be drawn in one go, before or after all the rest.
+  monuments.renderOrder = 0;
+  scene.add(tower, monuments);
 }
 
 /** From the nearest to the farthest: what the board hides is not painted for nothing. */
@@ -215,8 +221,7 @@ function city(): THREE.Object3D {
       const width = 7 + Math.random() * 9;
       angle += (width + 2) / 2 / distance;
       const [x, z] = [Math.sin(angle) * distance, Math.cos(angle) * distance];
-      // The gardens around the tower.
-      if (Math.hypot(x - TOWER.x, z - TOWER.z) > 22) {
+      if (!isOpen(x, z, width)) {
         const sector = Math.floor((angle / (Math.PI * 2)) * SECTORS) % SECTORS;
         sectors[sector]!.push({ x, z, angle, width, depth: 8 + Math.random() * 5 });
       }

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { isProperty } from '@mini-jeux/shared/games/donropokys-board';
 import type { DonropokysView } from '@mini-jeux/shared/games/donropokys';
 import { Deed } from './Deed.tsx';
+import { Icon } from './Icon.tsx';
 import type { TableAct } from './TableScreen.tsx';
 import { colorVars } from './css-vars.ts';
 import { colorOf, formatMoney, nameOf } from './look.ts';
@@ -195,11 +196,25 @@ function Bar(props: {
 export function DrawnCard({ view, me, run }: { view: Playing; me: string; run: TableAct }) {
   if (!view.card) return null;
   const { deck, text } = view.card;
+  const sign =
+    deck === 'chest' ? (
+      <Icon name="chest" />
+    ) : (
+      <b className={styles.mark} aria-hidden="true">
+        ?
+      </b>
+    );
   return (
     <div className={styles.cardStage}>
       <article className={`${styles.drawn} ${deck === 'chance' ? styles.chance : styles.chest}`}>
+        <div className={styles.cardBack} aria-hidden="true">
+          {sign}
+        </div>
         <h3>{view.board.decks[deck].name}</h3>
-        <p>{text}</p>
+        <div className={styles.cardText}>
+          {sign}
+          <p>{text}</p>
+        </div>
         {view.current === me ? (
           <button
             type="button"

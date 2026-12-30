@@ -19,6 +19,8 @@
 
   --radius: 18px;
   --radius-small: 12px;
+  /* Buttons: soft corners, never a pill. */
+  --radius-button: 8px;
   --gap: 16px;
 
   /* Soft panels: gentle shadows and a thin light edge, nothing hard. */

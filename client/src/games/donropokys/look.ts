@@ -22,6 +22,12 @@ export function colorOf(view: Pick<TableView, 'players'>, id: string | null): st
   return COLORS[seat % COLORS.length]!;
 }
 
+/** Black or white, whichever is read best on this colour (#rrggbb). */
+export function inkOn(color: string): string {
+  const [red, green, blue] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16) / 255);
+  return 0.3 * red! + 0.59 * green! + 0.11 * blue! > 0.52 ? '#1b1a1f' : '#fff';
+}
+
 export const nameOf = (view: Pick<TableView, 'players'>, id: string | null) =>
   view.players.find((player) => player.id === id)?.nickname ?? 'la banque';
 

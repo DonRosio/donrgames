@@ -3,14 +3,15 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { BOARD_SIZE, HOTEL, isProperty } from '@mini-jeux/shared/games/donropokys-board';
 import type { PublicBoard } from '@mini-jeux/shared/games/donropokys-board';
 import type { Piece } from '@mini-jeux/shared/games/donropokys';
-import { BOARD_FONT, drawBoard } from './board-texture.ts';
+import { BOARD_FONT, DECK_COLORS, drawBoard } from './board-texture.ts';
+import type { Box } from './layout.ts';
 import {
   BAR_DEPTH,
   CELL_DEPTH,
   CELL_WIDTH,
-  DECK_PLACE,
   FRAME,
   HALF,
+  deckBoxes,
   isCorner,
   pointOn,
   sideAngle,
@@ -18,14 +19,12 @@ import {
   spaceAt,
   tokenPoint,
 } from './layout.ts';
-import {
-  DIE_SIZE,
-  createDice,
-  createHotel,
-  createHouse,
-  createToken,
-  dieOrientation,
-} from './models.ts';
+import { createHotel, createHouse, createToken } from './models.ts';
+import { DIE_SIZE, createDice } from './dice.ts';
+import { billsFor, createBills } from './bills.ts';
+import type { Bills } from './bills.ts';
+import { throwDice } from './throw.ts';
+import { paintIcon } from '../icons.ts';
 import { addTerrace, disposeTree, frameMaterial, lightScene } from './surroundings.ts';
 
 // The 3D scene: it draws and animates what it is told (director.ts), and knows no rule.
@@ -105,7 +104,6 @@ const LIGHT_SHADOWS = 1024;
 
 /** How far ahead of the viewer's piece the camera aims. */
 const AHEAD = 6;
-const MAX_COINS = 16;
 
 export class Stage {
   /** Multiplies the duration of every animation: the director shortens them to catch up. */
@@ -138,7 +136,9 @@ export class Stage {
   #goal = { target: new THREE.Vector3(), orbit: new THREE.Spherical(), lens: 50 };
   #disposed = false;
   readonly #definition: Definition;
-  readonly #coins: THREE.InstancedMesh;
+  readonly #bills: Bills;
+  /** What stands in the way of the dice. */
+  readonly #piles: readonly Box[];
   /** Something moved: the shadows must be drawn again. */
   #moved = true;
   /** When nothing but the halo moves, one image out of two is enough. */
@@ -173,6 +173,7 @@ export class Stage {
     this.#definition = new Definition(this.#renderer, sun, small);
     addTerrace(this.#scene);
     const painted = this.#addBoard(board, small ? 2048 : 4096);
+    this.#piles = this.#addDecks(board.palette !== undefined);
 
     this.#dice = createDice();
     this.#dice.forEach((die, i) => {
@@ -198,15 +199,8 @@ export class Stage {
       this.#tokens.set(id, { group, piece, color, position: 0, jailed: false, spot: seat });
     }
 
-    this.#coins = new THREE.InstancedMesh(
-      new THREE.CylinderGeometry(0.2, 0.2, 0.05, 24),
-      new THREE.MeshStandardMaterial({ color: '#ffc94d', metalness: 1, roughness: 0.25 }),
-      MAX_COINS,
-    );
-    this.#coins.castShadow = true;
-    this.#coins.frustumCulled = false;
-    this.#coins.visible = false;
-    this.#scene.add(this.#coins);
+    this.#bills = createBills(board.title.toUpperCase());
+    this.#scene.add(...this.#bills.values());
 
     this.#controls = new OrbitControls(this.#camera, canvas);
     Object.assign(this.#controls, {
@@ -509,7 +503,6 @@ export class Stage {
     frame.position.y = -0.64;
     frame.castShadow = frame.receiveShadow = true;
     this.#scene.add(top, frame);
-    this.#addDecks(board.palette !== undefined);
 
     const veil = new THREE.MeshBasicMaterial({
       map: mortgageTexture(),
@@ -547,30 +540,17 @@ export class Stage {
     canvas.width = canvas.height = 0;
   }
 
-  /** The two piles of cards: on their printed places, or loosely laid under the title. */
-  #addDecks(printed: boolean): void {
-    for (const [x, z, color, mark] of [
-      [-5.9, -6.3, '#e2603c', '?'],
-      [5.9, -6.3, '#3d6fb5', '€'],
-    ] as const) {
-      const canvas = document.createElement('canvas');
-      [canvas.width, canvas.height] = [384, 256];
-      const context = canvas.getContext('2d')!;
-      context.fillStyle = color;
-      context.fillRect(0, 0, 384, 256);
-      context.strokeStyle = '#ffe3a8';
-      context.lineWidth = 8;
-      context.strokeRect(18, 18, 348, 220);
-      context.fillStyle = '#ffe3a8';
-      context.font = `bold 150px ${BOARD_FONT}`;
-      context.textAlign = 'center';
-      context.fillText(mark, 192, 180);
-      const back = new THREE.CanvasTexture(canvas);
+  /** The two piles of cards, face down; returns the room they take. */
+  #addDecks(printed: boolean): Box[] {
+    const boxes = deckBoxes(printed);
+    for (const deck of ['chance', 'chest'] as const) {
+      const { x, z, angle, width, height, depth } = boxes[deck];
+      const back = new THREE.CanvasTexture(cardBack(deck));
       back.colorSpace = THREE.SRGBColorSpace;
       back.anisotropy = 8;
       const side = new THREE.MeshStandardMaterial({ color: '#efe3c8', roughness: 0.8 });
-      const face = new THREE.MeshStandardMaterial({ map: back, roughness: 0.45 });
-      const pile = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.42, 2.2), [
+      const face = new THREE.MeshStandardMaterial({ map: back, roughness: 0.55 });
+      const pile = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), [
         side,
         side,
         face,
@@ -578,17 +558,12 @@ export class Stage {
         side,
         side,
       ]);
-      if (printed) {
-        const place = mark === '?' ? DECK_PLACE : -DECK_PLACE;
-        pile.position.set(place, 0.21, place);
-        pile.rotation.y = Math.PI / 4;
-      } else {
-        pile.position.set(x, 0.21, z);
-        pile.rotation.y = x < 0 ? 0.35 : -0.35;
-      }
+      pile.position.set(x, height / 2, z);
+      pile.rotation.y = angle;
       pile.castShadow = pile.receiveShadow = true;
       this.#scene.add(pile);
     }
+    return Object.values(boxes);
   }
 
   /** Puts an object on a space, turned toward the players of that side. */
@@ -752,60 +727,23 @@ export class Stage {
    * between the viewer's piece and the middle, where the viewer is looking.
    */
   async roll(id: string, values: readonly [number, number]): Promise<void> {
-    const side = sideOf(this.#tokens.get(id)?.position ?? 0);
-    const angle = sideAngle(side);
-    const up = THREE.Object3D.DEFAULT_UP;
     const mine = this.#tokens.get(this.#me)?.group;
-    const landing = new THREE.Vector3();
-    if (mine?.visible && this.#shot.kind !== 'board')
-      landing.copy(mine.position).setY(0).multiplyScalar(0.28);
-    const throws = this.#dice.map((die, i) => {
-      const spread = i === 0 ? -1 : 1;
-      const end = new THREE.Vector3(
-        spread * (0.95 + Math.random() * 0.8),
-        0,
-        -0.6 + Math.random() * 1.8,
-      )
-        .applyAxisAngle(up, angle)
-        .add(landing);
-      const start = new THREE.Vector3(spread * 1.6 + (Math.random() - 0.5) * 2, 0, 10)
-        .applyAxisAngle(up, angle)
-        .add(landing);
-      const final = dieOrientation(values[i]!, angle + (Math.random() - 0.5) * 1.3);
-      // Rolls forward, around the axis across its path, with some disorder.
-      const axis = new THREE.Vector3(-1, (Math.random() - 0.5) * 0.7, (Math.random() - 0.5) * 0.7)
-        .normalize()
-        .applyAxisAngle(up, angle);
-      const turns = (2.2 + Math.random() * 0.9) * Math.PI * 2;
-      return { die, start, end, final, axis, turns };
+    const near = mine?.visible && this.#shot.kind !== 'board' ? 0.28 : 0;
+    const aim = {
+      x: (mine?.position.x ?? 0) * near,
+      z: (mine?.position.z ?? 0) * near,
+      angle: sideAngle(sideOf(this.#tokens.get(id)?.position ?? 0)),
+    };
+    const { duration, hits, pose } = throwDice(values, aim, this.#piles);
+    let heard = 0;
+    await this.#tween(duration * 1000, (t) => {
+      const time = t * duration;
+      pose(time, this.#dice);
+      const due = hits.filter((hit) => hit <= time).length;
+      if (due > heard) this.onHit('die');
+      heard = due;
     });
-    const spin = new THREE.Quaternion();
-    let hits = 0;
-    await this.#tween(1250, (t) => {
-      const e = easeOut(t);
-      // Three bounces, lower and lower.
-      const height =
-        t < 0.36
-          ? 4.2 * (1 - (t / 0.36) ** 2)
-          : t < 0.68
-            ? 1.7 * (1 - ((t - 0.52) / 0.16) ** 2)
-            : t < 0.88
-              ? 0.5 * (1 - ((t - 0.78) / 0.1) ** 2)
-              : 0;
-      const landed = [0.36, 0.68, 0.88].filter((at) => t >= at).length;
-      if (landed > hits) {
-        hits = landed;
-        this.onHit('die');
-      }
-      for (const { die, start, end, final, axis, turns } of throws) {
-        die.position.lerpVectors(start, end, e);
-        // A tilted cube is higher than a flat one: keep its corners above the board.
-        const tilt = Math.min(1, (1 - e) * 6);
-        die.position.y = DIE_SIZE / 2 + height + tilt * DIE_SIZE * 0.3;
-        die.quaternion.copy(spin.setFromAxisAngle(axis, -(1 - e) * turns)).multiply(final);
-      }
-    });
-    await this.wait(420);
+    await this.wait(380);
   }
 
   // ---------------------------------------------------------------- effects
@@ -816,33 +754,76 @@ export class Stage {
     return token.group.position.clone().setY(1.1);
   }
 
-  /** Coins flying from one player to another (null: the bank, in the middle). */
-  async coins(from: string | null, to: string | null, amount: number): Promise<void> {
-    const count = Math.min(MAX_COINS, 4 + Math.floor(amount / 40));
+  /**
+   * Banknotes from one player to another (null: the bank, in the middle): taken out like a hand of
+   * cards, then given one by one.
+   */
+  async pay(from: string | null, to: string | null, amount: number): Promise<void> {
+    const notes = billsFor(amount);
+    if (notes.length === 0) return;
     const [start, end] = [this.#above(from), this.#above(to)];
-    const flights = Array.from({ length: count }, (_, i) => ({
-      late: i * 34,
-      offset: new THREE.Vector3(Math.random() - 0.5, 0, Math.random() - 0.5),
-      peak: 2.4 + Math.random() * 1.6,
-    }));
-    const coin = new THREE.Object3D();
-    const total = 620 + (count - 1) * 34;
-    this.#coins.count = count;
-    this.#coins.visible = true;
-    await this.#tween(total, (progress) => {
-      flights.forEach(({ late, offset, peak }, i) => {
-        const t = (progress * total - late) / 620;
-        // Still in the purse, or already in the other one.
-        coin.scale.setScalar(t > 0 && t < 1 ? 1 : 0);
-        coin.position.lerpVectors(start, end, easeInOut(t)).addScaledVector(offset, 1 - t);
-        coin.position.y += Math.sin(Math.PI * t) * peak;
-        coin.rotation.set(t * 11 + i, 0, t * 7);
-        coin.updateMatrix();
-        this.#coins.setMatrixAt(i, coin.matrix);
-      });
-      this.#coins.instanceMatrix.needsUpdate = true;
+    const [taken, held, flight, kept] = [190, 70, 480, 230];
+    const gap = Math.min(55, 330 / notes.length);
+    const leaves = (i: number) => taken + held + i * gap;
+    const total = leaves(notes.length - 1) + flight + kept;
+
+    const used = new Map<number, number>();
+    const bills = notes.map((value, i) => {
+      const slot = used.get(value) ?? 0;
+      used.set(value, slot + 1);
+      return {
+        mesh: this.#bills.get(value)!,
+        slot,
+        place: i - (notes.length - 1) / 2,
+        peak: 1.4 + Math.random() * 1.2,
+        askew: (Math.random() - 0.5) * 0.5,
+        flutter: (Math.random() < 0.5 ? -1 : 1) * (0.5 + Math.random() * 0.4),
+      };
     });
-    this.#coins.visible = false;
+    for (const [value, mesh] of this.#bills) {
+      mesh.count = used.get(value) ?? 0;
+      mesh.visible = mesh.count > 0;
+    }
+
+    const bill = new THREE.Object3D();
+    const right = new THREE.Vector3();
+    const up = new THREE.Vector3();
+    const toward = new THREE.Vector3();
+    const hand = new THREE.Vector3();
+    const pocket = new THREE.Vector3();
+    const tilt = new THREE.Quaternion();
+    const lean = new THREE.Euler();
+    await this.#tween(total, (progress) => {
+      const time = progress * total;
+      // Always turned toward the viewer, wherever the camera goes.
+      this.#camera.matrixWorld.extractBasis(right, up, toward);
+      bills.forEach(({ mesh, slot, place, peak, askew, flutter }, i) => {
+        const out = easeOut(THREE.MathUtils.clamp(time / taken, 0, 1));
+        const gone = THREE.MathUtils.clamp((time - leaves(i)) / flight, 0, 1);
+        const away = THREE.MathUtils.clamp((time - (total - kept * 0.7)) / (kept * 0.7), 0, 1);
+        const e = easeInOut(gone);
+        // Spread like a fan, each note in front of the previous one.
+        hand
+          .copy(start)
+          .addScaledVector(up, (1.1 - 0.035 * place * place) * out)
+          .addScaledVector(right, place * 0.36 * out)
+          .addScaledVector(toward, 0.8 + i * 0.03);
+        pocket
+          .copy(end)
+          .addScaledVector(up, 1.1 * (1 - away))
+          .addScaledVector(toward, 0.8 + i * 0.03);
+        bill.position.lerpVectors(hand, pocket, e);
+        bill.position.y += Math.sin(Math.PI * gone) * peak;
+        const wave = Math.sin(Math.PI * gone) * flutter;
+        lean.set(wave * 1.3, wave, -place * 0.1 * out * (1 - e) + askew * e);
+        bill.quaternion.copy(this.#camera.quaternion).multiply(tilt.setFromEuler(lean));
+        bill.scale.setScalar(Math.max(0.001, out * (1 - easeInOut(away))));
+        bill.updateMatrix();
+        mesh.setMatrixAt(slot, bill.matrix);
+        mesh.instanceMatrix.needsUpdate = true;
+      });
+    });
+    for (const mesh of this.#bills.values()) mesh.visible = false;
   }
 
   /** An amount rising above a token. */
@@ -922,6 +903,32 @@ export class Stage {
     papers.dispose();
     material.dispose();
   }
+}
+
+/** Back of the cards: the sign of the deck in a thin frame. */
+function cardBack(deck: 'chance' | 'chest'): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  [canvas.width, canvas.height] = [768, 512];
+  const context = canvas.getContext('2d')!;
+  context.fillStyle = DECK_COLORS[deck];
+  context.fillRect(0, 0, 768, 512);
+  context.strokeStyle = '#fffaf0';
+  context.lineWidth = 12;
+  context.strokeRect(30, 30, 708, 452);
+  context.translate(384, 256);
+  if (deck === 'chest') {
+    paintIcon(context, 'chest', 340);
+    return canvas;
+  }
+  context.font = `bold 420px ${BOARD_FONT}`;
+  context.textAlign = 'center';
+  context.lineJoin = 'round';
+  context.lineWidth = 26;
+  context.strokeStyle = '#1b1a1f';
+  context.strokeText('?', 0, 148);
+  context.fillStyle = '#fffaf0';
+  context.fillText('?', 0, 148);
+  return canvas;
 }
 
 /** Dark veil with a stamp, over a mortgaged property. */

@@ -165,7 +165,7 @@ export class Director {
         this.#addCash(from, -amount);
         playSound(to === null ? 'pay' : 'cash');
         if (from !== null) void stage.float(from, `− ${amount} ${currency}`, '#ff9d8c');
-        await stage.coins(from, to, amount);
+        await stage.pay(from, to, amount);
         this.#addCash(to, amount);
         if (to !== null) void stage.float(to, `+ ${amount} ${currency}`, '#b6f59f');
         return stage.wait(120);

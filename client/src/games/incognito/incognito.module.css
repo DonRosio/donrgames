@@ -339,7 +339,7 @@
   min-height: 44px;
   padding: 5px 16px 5px 6px;
   border: 1px solid transparent;
-  border-radius: 999px;
+  border-radius: var(--radius-button);
   background: var(--text);
   color: var(--accent-text);
   font: inherit;

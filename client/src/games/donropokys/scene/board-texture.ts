@@ -1,4 +1,5 @@
-import type { PublicBoard, Space } from '@mini-jeux/shared/games/donropokys-board';
+import type { PublicBoard } from '@mini-jeux/shared/games/donropokys-board';
+import { paintIcon, utilityIcon } from '../icons.ts';
 import { BAR_DEPTH, CELL_DEPTH, CELL_WIDTH, DECK_PLACE, HALF } from './layout.ts';
 
 // The printed board: one canvas for the colours, one for the gilding (metalness and roughness).
@@ -8,6 +9,10 @@ const INK = '#2a1b22';
 const PAPER = '#f6ead0';
 const GOLD = '#d9a441';
 const NIGHT = '#1d2340';
+/** Back of the cards. */
+export const DECK_COLORS = { chance: '#ee8d22', chest: '#a8d8ef' } as const;
+/** The question marks change colour from side to side. */
+const CHANCE_COLORS = ['#d8408f', '#d8408f', '#2f86c8', '#ee8d22'] as const;
 
 type Context = CanvasRenderingContext2D;
 
@@ -68,7 +73,7 @@ function paintBoard(context: Context, board: PublicBoard, layer: Layer): void {
       const left = rank === 0 ? HALF - CELL_DEPTH : HALF - CELL_DEPTH - rank * CELL_WIDTH;
       context.save();
       context.translate(left + width / 2, HALF - CELL_DEPTH / 2);
-      if (color) paintSpace(context, board, board.spaces[index]!, width);
+      if (color) paintSpace(context, board, index, width);
       if (palette) context.strokeStyle = color ? palette.ink : PAPER_SHINE;
       else context.strokeStyle = color ? GOLD : GOLD_SHINE;
       context.lineWidth = 0.055;
@@ -253,7 +258,8 @@ function paintTitle(context: Context, title: string, color: boolean): void {
 
 // ---------------------------------------------------------------- spaces
 
-function paintSpace(context: Context, board: PublicBoard, space: Space, width: number): void {
+function paintSpace(context: Context, board: PublicBoard, index: number, width: number): void {
+  const space = board.spaces[index]!;
   const top = -CELL_DEPTH / 2;
   if (space.kind === 'street') {
     const { color } = board.groups[space.group]!;
@@ -277,10 +283,16 @@ function paintSpace(context: Context, board: PublicBoard, space: Space, width: n
   label(context, space.name, top + 0.42, width - 0.2, 0.3);
   context.save();
   context.translate(0, 0.22);
-  if (space.kind === 'station') drawTrain(context);
-  if (space.kind === 'utility') drawBolt(context);
+  if (space.kind === 'station') paintIcon(context, 'train', 1.45);
+  if (space.kind === 'utility') paintIcon(context, utilityIcon(space.name), 1.45);
   if (space.kind === 'tax') drawCoins(context);
-  if (space.kind === 'card') (space.deck === 'chance' ? drawQuestion : drawPiggy)(context);
+  if (space.kind === 'card') {
+    if (space.deck === 'chance') drawQuestion(context, CHANCE_COLORS[Math.floor(index / 10)]!);
+    else {
+      context.translate(0, 0.2);
+      paintIcon(context, 'chest', 1.6);
+    }
+  }
   context.restore();
   if (space.kind === 'station' || space.kind === 'utility') {
     price(context, `${space.price} ${board.currency}`);
@@ -318,40 +330,6 @@ function label(context: Context, text: string, y: number, width: number, size: n
   lines.forEach((line, i) => context.fillText(line, 0, y + i * fitted * 1.08));
 }
 
-function drawTrain(context: Context): void {
-  context.fillStyle = '#23507a';
-  round(context, -0.52, -0.5, 1.04, 1.05, 0.24);
-  context.fillStyle = '#bfe3f5';
-  round(context, -0.38, -0.34, 0.76, 0.42, 0.08);
-  context.fillStyle = '#ffd98a';
-  dot(context, -0.3, 0.32, 0.09);
-  dot(context, 0.3, 0.32, 0.09);
-  context.strokeStyle = INK;
-  context.lineWidth = 0.08;
-  line(context, -0.34, 0.6, -0.52, 0.84);
-  line(context, 0.34, 0.6, 0.52, 0.84);
-  line(context, -0.44, 0.74, 0.44, 0.74);
-}
-
-function drawBolt(context: Context): void {
-  context.fillStyle = '#23325c';
-  dot(context, 0, 0.1, 0.66);
-  context.fillStyle = '#ffc94d';
-  context.beginPath();
-  for (const [x, y] of [
-    [0.14, -0.42],
-    [-0.32, 0.2],
-    [-0.03, 0.2],
-    [-0.16, 0.62],
-    [0.32, -0.04],
-    [0.03, -0.04],
-  ] as const) {
-    context.lineTo(x, y);
-  }
-  context.closePath();
-  context.fill();
-}
-
 function drawCoins(context: Context): void {
   for (const [x, y] of [
     [-0.26, 0.38],
@@ -368,30 +346,13 @@ function drawCoins(context: Context): void {
   }
 }
 
-function drawQuestion(context: Context): void {
-  context.fillStyle = '#e2603c';
-  context.font = `bold 1.75px ${BOARD_FONT}`;
-  context.fillText('?', 0, 0.72);
-}
-
-function drawPiggy(context: Context): void {
-  context.fillStyle = '#e58aa0';
-  context.beginPath();
-  context.ellipse(0, 0.16, 0.62, 0.46, 0, 0, Math.PI * 2);
-  context.fill();
-  for (const x of [-0.36, 0.2]) round(context, x, 0.42, 0.18, 0.34, 0.05);
-  context.beginPath();
-  context.moveTo(-0.5, -0.02);
-  context.lineTo(-0.42, -0.42);
-  context.lineTo(-0.14, -0.2);
-  context.fill();
-  context.fillStyle = '#c8627b';
-  round(context, -0.74, 0.04, 0.22, 0.3, 0.09);
-  round(context, -0.12, -0.27, 0.34, 0.06, 0.03);
-  context.fillStyle = INK;
-  dot(context, -0.34, 0.02, 0.05);
-  context.fillStyle = '#f3bd52';
-  dot(context, 0.05, -0.52, 0.17);
+function drawQuestion(context: Context, color: string): void {
+  context.font = `bold 2.1px ${BOARD_FONT}`;
+  context.strokeStyle = INK;
+  context.lineWidth = 0.13;
+  context.strokeText('?', 0, 1);
+  context.fillStyle = color;
+  context.fillText('?', 0, 1);
 }
 
 const CORNERS = {
