@@ -18,6 +18,23 @@ const tradeSide = z.strictObject({
 });
 const tradeId = z.strictObject({ id: z.number().int().min(1) });
 
+/** Designs of the pieces: more than there are players, so that the last one still chooses. */
+export const PIECES = [
+  'tower',
+  'croissant',
+  'pigeon',
+  'coffee',
+  'balloon',
+  'beret',
+  'windmill',
+  'champagne',
+  'frog',
+  'rocket',
+  'crown',
+  'macaron',
+] as const;
+export type Piece = (typeof PIECES)[number];
+
 export const donropokysContract = defineContract({
   meta: {
     id: 'donropokys',
@@ -86,8 +103,16 @@ export const donropokysContract = defineContract({
       payload: z.strictObject({ to: z.string().max(64), give: tradeSide, want: tradeSide }),
     },
     accept: { payload: tradeId },
+    /** Answers an offer with another one, seen from the player who answers. */
+    counter: {
+      payload: z.strictObject({ id: z.number().int().min(1), give: tradeSide, want: tradeSide }),
+    },
     /** Refuses an offer received, or takes back one's own. */
     refuse: { payload: tradeId },
+    /** Design of one's own piece, at any time. */
+    piece: { payload: z.strictObject({ piece: z.enum(PIECES) }) },
+    /** Leaves the game for good, but stays in the room to watch. */
+    giveUp: { payload: none },
     /** Host: stops here, the richest wins. */
     finish: { payload: none, hostOnly: true },
     close: { payload: none, hostOnly: true },
@@ -109,6 +134,7 @@ export const donropokysContract = defineContract({
     'CAN_STILL_PAY',
     'BAD_TRADE',
     'TRADE_GONE',
+    'PIECE_TAKEN',
   ],
 });
 
@@ -163,6 +189,9 @@ export type GameEvent = { seq: number } & (
   | { type: 'card'; player: string; deck: DeckId; text: string }
   | { type: 'auction'; space: number }
   | { type: 'unsold'; space: number }
+  /** `counter`: in answer to an offer of `to`. */
+  | { type: 'offer'; from: string; to: string; counter: boolean }
+  | { type: 'refusal'; player: string; other: string }
   | { type: 'trade'; from: string; to: string }
   | { type: 'bankrupt'; player: string; to: string | null }
   | { type: 'over' }
@@ -170,8 +199,9 @@ export type GameEvent = { seq: number } & (
 
 export interface PlayerInfo {
   id: string;
-  /** Fixed for the whole game, unlike the playing order: gives the piece and the colour. */
+  /** Fixed for the whole game, unlike the playing order: gives the colour. */
   seat: number;
+  piece: Piece;
   nickname: string;
   cash: number;
   position: number;
@@ -189,12 +219,26 @@ export interface TradeSide {
   jailCards: number;
 }
 
-export interface Trade {
-  id: number;
+/** What `from` proposes to `to`, who can accept, refuse or answer with another offer. */
+export interface Offer {
   from: string;
   to: string;
   give: TradeSide;
   want: TradeSide;
+}
+
+/** A negotiation: the offer on the table, `from` being the last one who spoke. */
+export interface Trade extends Offer {
+  /** Changes with each offer. */
+  id: number;
+  /** Number of the first offer: the same for the whole negotiation. */
+  thread: number;
+  /** Who started it. */
+  opener: string;
+  /** Offers made so far, this one included. */
+  round: number;
+  /** The offer this one answers. */
+  previous: Offer | null;
 }
 
 export interface Debt {
@@ -239,6 +283,7 @@ export type DonropokysView =
         endsAt: number;
       } | null;
       debts: Debt[];
+      /** Negotiations in progress: everybody follows them. */
       trades: Trade[];
       /** What the viewer can do with each of their properties. */
       manage: { build: number[]; sell: number[]; mortgage: number[]; redeem: number[] };

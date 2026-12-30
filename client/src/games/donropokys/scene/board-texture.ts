@@ -16,16 +16,17 @@ export const BOARD_FONT = "'Donropokys', system-ui, sans-serif";
 
 interface Layers {
   color: HTMLCanvasElement;
-  /** Green: roughness, blue: metalness (what three.js reads). */
-  shine: HTMLCanvasElement;
+  /** Green: roughness, blue: metalness (what three.js reads). Null: nothing shines. */
+  shine: HTMLCanvasElement | null;
 }
 
 export async function drawBoard(board: PublicBoard, size: number): Promise<Layers> {
   await document.fonts.load(`bold 40px 'Donropokys'`).catch(() => {});
   const color = canvasOf(size);
-  const shine = canvasOf(size / 2);
+  // A plain printed board has no gilding.
+  const shine = board.palette ? null : canvasOf(size / 2);
   paint(color, (context) => paintBoard(context, board, 'color'));
-  paint(shine, (context) => paintBoard(context, board, 'shine'));
+  if (shine) paint(shine, (context) => paintBoard(context, board, 'shine'));
   return { color, shine };
 }
 
@@ -36,7 +37,8 @@ function canvasOf(size: number): HTMLCanvasElement {
 }
 
 function paint(canvas: HTMLCanvasElement, draw: (context: Context) => void): void {
-  const context = canvas.getContext('2d')!;
+  // Painted by the processor: on the graphics card, such a large canvas takes hundreds of MB.
+  const context = canvas.getContext('2d', { willReadFrequently: true })!;
   const scale = canvas.width / (2 * HALF);
   context.setTransform(scale, 0, 0, scale, canvas.width / 2, canvas.height / 2);
   context.lineJoin = 'round';

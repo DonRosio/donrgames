@@ -1,24 +1,33 @@
-import type { DonropokysView, TableView } from '@mini-jeux/shared/games/donropokys';
+import type { DonropokysView, Piece, TableView } from '@mini-jeux/shared/games/donropokys';
 
-/** Colours and pieces of the players, by seat. */
+/** Colours of the players, by seat. */
 const COLORS = ['#e5484d', '#3e8ef7', '#f2b01e', '#3dbb6b', '#a66bf0', '#ff7fc0'] as const;
-const PIECES = ['Tour Eiffel', 'Croissant', 'Pigeon', 'Café', 'Montgolfière', 'Béret'] as const;
+export const PIECE_NAMES: Record<Piece, string> = {
+  tower: 'Tour Eiffel',
+  croissant: 'Croissant',
+  pigeon: 'Pigeon',
+  coffee: 'Café',
+  balloon: 'Montgolfière',
+  beret: 'Béret',
+  windmill: 'Moulin',
+  champagne: 'Champagne',
+  frog: 'Grenouille',
+  rocket: 'Fusée',
+  crown: 'Couronne',
+  macaron: 'Macarons',
+};
 
-export interface Look {
-  color: string;
-  piece: string;
-}
-
-export function lookOf(view: Pick<TableView, 'players'>, id: string | null): Look {
-  const index = view.players.find((player) => player.id === id)?.seat ?? 0;
-  return { color: COLORS[index % COLORS.length]!, piece: PIECES[index % PIECES.length]! };
+export function colorOf(view: Pick<TableView, 'players'>, id: string | null): string {
+  const seat = view.players.find((player) => player.id === id)?.seat ?? 0;
+  return COLORS[seat % COLORS.length]!;
 }
 
 export const nameOf = (view: Pick<TableView, 'players'>, id: string | null) =>
   view.players.find((player) => player.id === id)?.nickname ?? 'la banque';
 
 export const formatMoney = (amount: number, currency: string) =>
-  `${amount.toLocaleString('fr-FR')} ${currency}`;
+  // The narrow space of French numbers has no width in the font of the game.
+  `${amount.toLocaleString('fr-FR').replace(/\s/g, '\u00a0')} ${currency}`;
 
 export interface Turn {
   /** Null while the playing order is being drawn. */

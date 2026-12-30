@@ -73,8 +73,23 @@ test('Donropokys: the password, a few turns on the 3D board, a trade and the ran
     await expect(page.getByText('La 3D ne démarre pas')).toHaveCount(0);
   }
 
-  // The view from above, then from space to space with the arrows (Start is in the corner).
+  // Each player chooses a piece that nobody else has.
+  await alice.page.getByRole('button', { name: 'Moulin', exact: true }).click();
+  await expect(bob.page.getByRole('button', { name: 'Moulin', exact: true })).toBeDisabled();
+  await expect(bob.page.getByRole('button', { name: /^Alice/ })).toContainText('Moulin');
+
+  // The graphics card drops the scene: it is set up again by itself.
+  await alice.page.locator('canvas').evaluate((canvas: HTMLCanvasElement) => {
+    canvas.getContext('webgl2')!.getExtension('WEBGL_lose_context')!.loseContext();
+  });
+  await expect(alice.page.getByText('on réinstalle le plateau')).toBeVisible();
+  await expect(alice.page.getByText('on réinstalle le plateau')).toHaveCount(0);
+
+  // The whole board, then the view from above, then from space to space with the arrows (Start is in the corner).
   const space = alice.page.getByRole('region', { name: 'Case' });
+  const camera = alice.page.getByRole('group', { name: 'Caméra' });
+  await camera.getByRole('button', { name: 'Vue d’ensemble' }).click();
+  await expect(camera.getByRole('button', { pressed: true })).toContainText('Vue d’ensemble');
   await alice.page.keyboard.press('r');
   await expect(space).toContainText('Départ');
   await alice.page.keyboard.press('ArrowLeft');
@@ -82,6 +97,9 @@ test('Donropokys: the password, a few turns on the 3D board, a trade and the ran
   await expect(space).not.toContainText('Départ');
   await alice.page.keyboard.press('r');
   await expect(space).toHaveCount(0);
+  await expect(camera.getByRole('button', { pressed: true })).toContainText('Vue d’ensemble');
+  await alice.page.keyboard.press('p');
+  await expect(camera.getByRole('button', { pressed: true })).toContainText('Mon pion');
 
   // The dice decide who starts; no trade before that.
   await expect(alice.page.getByText('Qui commence ?').first()).toBeVisible();
@@ -105,7 +123,7 @@ test('Donropokys: the password, a few turns on the 3D board, a trade and the ran
     )
     .toBe(true);
 
-  // A trade, possible only during one's own turn: Alice gives 25 €, for nothing.
+  // A trade, possible only during one's own turn: Alice gives 25 €, Bob asks for 40.
   const trade = alice.page.getByRole('button', { name: 'Échanger' });
   await expect
     .poll(
@@ -125,8 +143,19 @@ test('Donropokys: the password, a few turns on the 3D board, a trade and the ran
   await alice.page.getByRole('button', { name: 'Proposer à Bob' }).click();
   const offer = bob.page.getByRole('region', { name: 'Proposition d’échange' });
   await expect(offer).toContainText('Alice te propose');
-  await offer.getByRole('button', { name: 'Accepter' }).click();
-  await expect(offer).toHaveCount(0);
+  await offer.getByRole('button', { name: 'Contre-offre' }).click();
+  const answer = bob.page.getByRole('region', { name: 'Ta contre-offre' });
+  await answer
+    .getByRole('group', { name: 'Alice donne' })
+    .getByLabel(/^Argent/)
+    .fill('40');
+  await answer.getByRole('button', { name: 'Envoyer la contre-offre' }).click();
+  await expect(offer).toContainText('Alice réfléchit');
+  const received = alice.page.getByRole('region', { name: 'Proposition d’échange' });
+  await expect(received).toContainText('Bob te propose');
+  await expect(received).toContainText('Avant : 25 €');
+  await received.getByRole('button', { name: 'Accepter' }).click();
+  for (const window of [offer, received]) await expect(window).toHaveCount(0);
 
   // The host stops there: the richest wins.
   await alice.page.getByRole('button', { name: 'Terminer', exact: true }).click();

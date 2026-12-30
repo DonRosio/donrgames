@@ -3,7 +3,8 @@ import type { DonropokysView } from '@mini-jeux/shared/games/donropokys';
 import type { RoomView } from '@mini-jeux/shared';
 import type { Shown } from './director.ts';
 import { colorVars } from './css-vars.ts';
-import { formatMoney, lookOf } from './look.ts';
+import type { Portraits } from './PiecePicker.tsx';
+import { PIECE_NAMES, colorOf, formatMoney } from './look.ts';
 import styles from './donropokys.module.css';
 
 /** Everybody around the table: cash, properties, whose turn it is. */
@@ -12,12 +13,14 @@ export function PlayersPanel({
   shown,
   room,
   me,
+  portraits,
   onSelect,
 }: {
   view: DonropokysView;
   shown: Shown;
   room: RoomView;
   me: string;
+  portraits: Portraits | null;
   onSelect: (id: string) => void;
 }) {
   const { board, deeds } = view;
@@ -26,7 +29,7 @@ export function PlayersPanel({
       {shown.players.map((id) => {
         const player = view.players.find((candidate) => candidate.id === id)!;
         const rolls = shown.order?.[id];
-        const { color, piece } = lookOf(view, player.id);
+        const piece = PIECE_NAMES[player.piece];
         const connected = room.players.find((other) => other.id === player.id)?.connected ?? false;
         const owned = deeds.flatMap((deed, index) => (deed?.owner === player.id ? [index] : []));
         const classes = [
@@ -38,13 +41,17 @@ export function PlayersPanel({
           <li key={player.id}>
             <button
               type="button"
-              style={colorVars({ '--player': color })}
+              style={colorVars({ '--player': colorOf(view, player.id) })}
               className={classes.filter(Boolean).join(' ')}
               onClick={() => onSelect(player.id)}
               title={`${player.nickname} (${piece}) : voir ses biens`}
             >
               <span className={styles.playerName}>
-                <i className={styles.dot} />
+                {portraits ? (
+                  <img src={portraits[player.piece]} alt="" className={styles.portrait} />
+                ) : (
+                  <i className={styles.dot} />
+                )}
                 <b>{player.nickname}</b>
                 {player.id === me && <small>toi</small>}
               </span>

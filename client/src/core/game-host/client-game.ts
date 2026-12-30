@@ -60,6 +60,8 @@ export interface ClientGame<C extends GameContract, V extends { phase: PhaseOf<C
    * controls float above it, at the top. `--host-bar` is the height to leave free there.
    */
   immersive?: true;
+  /** Font family of the whole screen, host controls and dialogs included. */
+  font?: string;
 }
 
 // The registry holds games of different types; each game module stays precisely typed.

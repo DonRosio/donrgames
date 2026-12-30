@@ -3,7 +3,8 @@ import { isProperty } from '@mini-jeux/shared/games/donropokys-board';
 import type { DonropokysView } from '@mini-jeux/shared/games/donropokys';
 import { Deed } from './Deed.tsx';
 import type { TableAct } from './TableScreen.tsx';
-import { formatMoney, nameOf } from './look.ts';
+import { colorVars } from './css-vars.ts';
+import { colorOf, formatMoney, nameOf } from './look.ts';
 import { playSound } from './sounds.ts';
 import styles from './donropokys.module.css';
 
@@ -216,7 +217,7 @@ export function DrawnCard({ view, me, run }: { view: Playing; me: string; run: T
   );
 }
 
-const RAISES = [1, 10, 50, 100] as const;
+const RAISES = [10, 50, 100] as const;
 
 export function AuctionPanel({
   view,
@@ -243,6 +244,22 @@ export function AuctionPanel({
       <Deed view={view} index={auction.space} />
       <div className={styles.auctionSide}>
         <h2>Aux enchères !</h2>
+        <ul className={styles.bidders} aria-label="Enchérisseurs">
+          {view.players
+            .filter((player) => !player.bankrupt)
+            .map((player) => (
+              <li
+                key={player.id}
+                style={colorVars({ '--player': colorOf(view, player.id) })}
+                className={auction.passed.includes(player.id) ? styles.gone : undefined}
+              >
+                <i className={styles.dot} />
+                {player.nickname}
+                {auction.bidder === player.id && <b> en tête</b>}
+                {auction.passed.includes(player.id) && ' se retire'}
+              </li>
+            ))}
+        </ul>
         <p className={`${styles.countdown} ${left <= 3 ? styles.urgent : ''}`}>{left} s</p>
         <p className={styles.bid}>
           {auction.bidder === null ? (

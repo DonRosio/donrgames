@@ -92,7 +92,10 @@ export const donropokysGame = defineGame({
         'bankrupt',
         'propose',
         'accept',
+        'counter',
         'refuse',
+        'piece',
+        'giveUp',
         'finish',
       ],
       next: ['over'],
@@ -201,11 +204,17 @@ export const donropokysGame = defineGame({
         },
         propose(state, ctx, from, { to, give, want }) {
           checkManage(state, ctx, from);
-          const trade = { from, to, give, want };
-          if (!rules.isValidTrade(state, trade)) ctx.reject('BAD_TRADE');
-          // One offer at a time: a new one replaces the previous one.
-          state.trades = state.trades.filter((other) => other.from !== from);
-          state.trades.push({ ...trade, id: state.nextTrade++ });
+          const offer = { from, to, give, want };
+          if (!rules.isValidTrade(state, offer)) ctx.reject('BAD_TRADE');
+          rules.openTrade(state, offer);
+        },
+        counter(state, ctx, from, { id, give, want }) {
+          // Allowed out of turn: the negotiation was opened by the other player during theirs.
+          const trade = state.trades.find((other) => other.id === id && other.to === from);
+          if (!trade) return ctx.reject('TRADE_GONE');
+          const offer = { from, to: trade.from, give, want };
+          if (!rules.isValidTrade(state, offer)) ctx.reject('BAD_TRADE');
+          rules.counterTrade(state, trade, offer);
         },
         accept(state, ctx, from, { id }) {
           const trade = state.trades.find((other) => other.id === id && other.to === from);
@@ -217,11 +226,24 @@ export const donropokysGame = defineGame({
           sync(state, ctx);
         },
         refuse(state, ctx, from, { id }) {
-          const index = state.trades.findIndex(
-            (trade) => trade.id === id && (trade.to === from || trade.from === from),
+          const trade = state.trades.find(
+            (other) => other.id === id && (other.to === from || other.from === from),
           );
-          if (index === -1) ctx.reject('TRADE_GONE');
-          state.trades.splice(index, 1);
+          if (!trade) return ctx.reject('TRADE_GONE');
+          rules.refuseTrade(state, trade, from);
+        },
+        piece(state, ctx, from, { piece }) {
+          if (state.players.some((player) => player.piece === piece && player.id !== from)) {
+            ctx.reject('PIECE_TAKEN');
+          }
+          rules.playerOf(state, from).piece = piece;
+        },
+        giveUp(state, ctx, from) {
+          if (rules.playerOf(state, from).bankrupt) ctx.reject('NOT_NOW');
+          // Giving up does not get anybody out of a debt: the creditor takes everything.
+          const debt = state.debts.find((candidate) => candidate.from === from);
+          rules.eliminate(state, ctx, from, debt?.to ?? null);
+          sync(state, ctx);
         },
         finish(state, ctx) {
           rules.finish(state);
@@ -258,6 +280,7 @@ export const donropokysGame = defineGame({
       players: state.players.map((player) => ({
         id: player.id,
         seat: player.seat,
+        piece: player.piece,
         nickname: ctx.players.get(player.id)?.nickname ?? '?',
         cash: player.cash,
         position: player.position,

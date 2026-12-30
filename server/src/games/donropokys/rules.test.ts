@@ -477,7 +477,6 @@ describe('trades', () => {
     own(state, 'bob', 5);
     state.deeds[38]!.mortgaged = true;
     const trade = {
-      id: 1,
       from: 'ann',
       to: 'bob',
       give: side({ spaces: [38] }),

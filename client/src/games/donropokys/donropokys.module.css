@@ -5,10 +5,6 @@
   inset: 0;
   overflow: hidden;
   background: #2a1a2c;
-  font-family: var(--font-rounded);
-
-  --font-rounded: 'Donropokys', system-ui, sans-serif;
-  --font-title: var(--font-rounded);
 }
 
 .scene {
@@ -63,7 +59,9 @@
 /* ---- panels ---- */
 
 .panel,
-.offer,
+.trade,
+.tradeAside,
+.pieces,
 .auction,
 .bar,
 .final,
@@ -72,9 +70,9 @@
 .journal,
 .tools button {
   border: 1px solid rgb(255 226 170 / 26%);
-  background: rgb(33 20 34 / 84%);
+  /* No backdrop-filter: blurring a moving 3D picture again at every image is very slow. */
+  background: rgb(33 20 34 / 93%);
   box-shadow: 0 10px 26px rgb(10 2 14 / 45%);
-  backdrop-filter: blur(10px);
 }
 
 .left {
@@ -137,6 +135,13 @@
   white-space: nowrap;
 }
 
+.portrait {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  margin: -6px 0 -6px -5px;
+}
+
 .playerName small {
   color: var(--accent);
 }
@@ -189,7 +194,27 @@
   flex-wrap: wrap;
   gap: 6px;
   justify-content: flex-end;
-  max-width: calc(50vw - 235px);
+  max-width: calc(50vw - 250px);
+}
+
+.tools button {
+  white-space: nowrap;
+}
+
+.cameras {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.tools kbd {
+  margin-left: 3px;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: rgb(255 255 255 / 14%);
+  font: inherit;
+  font-size: 0.75em;
 }
 
 .tools button {
@@ -209,13 +234,13 @@
 
 .right {
   position: absolute;
-  top: 104px;
+  top: 136px;
   right: 12px;
   display: grid;
   align-content: start;
   gap: 10px;
   width: 320px;
-  max-height: calc(100% - 124px);
+  max-height: calc(100% - 156px);
   overflow-y: auto;
   scrollbar-width: thin;
 }
@@ -462,38 +487,66 @@
   font-weight: 600;
 }
 
-.auction {
-  display: flex;
-  gap: 16px;
-  align-items: center;
-  padding: 14px;
-  border-radius: 20px;
-  animation: rise 0.25s ease-out;
+.bottom:has(.auction) {
+  max-width: none;
 }
 
-.auction .deed {
-  width: 230px;
-  font-size: 0.85rem;
+.auction {
+  display: grid;
+  grid-template-columns: 300px 1fr;
+  gap: 28px;
+  align-items: center;
+  width: min(900px, calc(100vw - 24px));
+  padding: 20px 28px 20px 20px;
+  border-radius: 24px;
+  animation: rise 0.25s ease-out;
 }
 
 .auctionSide {
   display: grid;
-  gap: 8px;
+  gap: 12px;
   justify-items: center;
-  min-width: 250px;
   text-align: center;
 }
 
 .auctionSide h2 {
   color: var(--accent-strong);
   font-family: var(--font-title);
-  font-size: 1.5rem;
+  font-size: 2rem;
   font-weight: 400;
+}
+
+.bidders {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+  margin: 0;
+  padding: 0;
+  font-size: 0.88rem;
+  list-style: none;
+}
+
+.bidders li {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 9%);
+}
+
+.bidders b {
+  color: var(--accent-strong);
+}
+
+.gone {
+  opacity: 0.5;
 }
 
 .countdown {
   font-family: var(--font-rounded);
-  font-size: 1.7rem;
+  font-size: 2.4rem;
   line-height: 1;
 }
 
@@ -503,16 +556,18 @@
 
 .bid strong {
   color: var(--accent-strong);
-  font-size: 1.3rem;
+  font-size: 1.8rem;
 }
 
 .raises {
   display: flex;
-  gap: 6px;
+  gap: 12px;
 }
 
 .raises button {
-  padding: 10px 13px;
+  min-width: 104px;
+  padding: 14px 20px;
+  font-size: 1.25rem;
 }
 
 /* ---- drawn card ---- */
@@ -569,14 +624,182 @@
 
 /* ---- trades ---- */
 
+.trade {
+  position: absolute;
+  z-index: 2;
+  top: calc(50% - 20px);
+  left: 50%;
+  display: grid;
+  grid-template-rows: auto;
+  gap: 18px;
+  /* Leaves the money of the players in sight on its left. */
+  width: clamp(min(720px, 100vw - 24px), 100vw - 520px, 1020px);
+  max-height: calc(100% - 190px);
+  padding: 24px 28px;
+  border-color: var(--accent);
+  border-radius: 26px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  background: rgb(36 22 37 / 98%);
+  box-shadow: 0 30px 80px rgb(8 0 12 / 70%);
+  transform: translate(-50%, -50%);
+}
+
+.tradeHead {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.tradeHead h2 {
+  color: var(--accent-strong);
+  font-size: 1.7rem;
+}
+
+.tradeHead p {
+  color: var(--text-muted);
+}
+
+.tradeSides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+}
+
+.tradeSide {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 16px;
+  border: 1px solid rgb(255 226 170 / 22%);
+  border-top: 6px solid var(--player);
+  border-radius: 16px;
+  background: rgb(255 255 255 / 5%);
+}
+
+.tradeSide h3 {
+  font-size: 1.2rem;
+}
+
+.before {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(138px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tiles > p,
+.money,
+.nothing {
+  grid-column: 1 / -1;
+}
+
+.money {
+  color: var(--accent-strong);
+  font-size: 2.1rem;
+  line-height: 1.1;
+}
+
+.nothing {
+  padding: 18px 0;
+  color: var(--text-muted);
+  font-size: 1.2rem;
+}
+
+.tile {
+  display: grid;
+  align-content: center;
+  min-height: 62px;
+  height: 100%;
+  padding: 8px 10px;
+  border-top: 10px solid var(--group, #d8b56a);
+  border-radius: 9px;
+  background: #fbf2dc;
+  color: #2a1b22;
+  font-size: 0.88rem;
+  line-height: 1.2;
+}
+
+.tile small {
+  color: #7a4a1c;
+}
+
+.tiles button {
+  padding: 0;
+  border: 3px solid transparent;
+  border-radius: 12px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  opacity: 0.62;
+  cursor: pointer;
+}
+
+.tiles button:hover {
+  opacity: 0.85;
+}
+
+.tiles button[aria-pressed='true'] {
+  border-color: var(--accent-strong);
+  opacity: 1;
+}
+
+.cashRow {
+  display: grid;
+  gap: 8px;
+}
+
+.cashRow label {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+}
+
+.cashRow input[type='range'] {
+  padding: 0;
+  accent-color: var(--accent);
+}
+
+.cashRow input[type='number'] {
+  width: 130px;
+  padding: 8px 12px;
+  font-size: 1.2rem;
+}
+
+.tradeAside {
+  position: absolute;
+  top: calc(var(--host-bar) + 14px);
+  left: 50%;
+  padding: 9px 20px;
+  border-color: var(--accent);
+  border-radius: 999px;
+  color: var(--accent-strong);
+  font: inherit;
+  cursor: pointer;
+  transform: translateX(-50%);
+}
+
 .partners {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
 }
 
 .partners button {
-  padding: 5px 12px;
+  padding: 7px 16px;
   border: 2px solid transparent;
   border-radius: 999px;
   background: rgb(255 255 255 / 10%);
@@ -589,67 +812,55 @@
   border-color: var(--player);
 }
 
-.sides {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
+/* ---- choosing a piece ---- */
 
-.side {
-  display: grid;
-  align-content: start;
-  gap: 6px;
-  min-width: 0;
-  margin: 0;
-  padding: 8px;
-  border: 1px solid rgb(255 226 170 / 22%);
-  border-radius: 12px;
-  font-size: 0.82rem;
-}
-
-.side input[type='number'] {
-  padding: 6px 8px;
-}
-
-.pick {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  margin: 0;
-  font-weight: 400;
-  cursor: pointer;
-}
-
-.pick input {
-  flex: none;
-  width: 18px;
-  height: 18px;
-}
-
-.offers {
-  display: grid;
-  gap: 10px;
-}
-
-.offer {
+.pieces {
   display: grid;
   gap: 10px;
   padding: 14px;
-  border-color: var(--accent);
-  border-radius: 18px;
-  font-size: 0.88rem;
-  animation: slide 0.25s ease-out;
+  border-radius: 20px;
 }
 
-.offer h4 {
-  margin: 0;
-  color: var(--text-muted);
+.pieceGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+  gap: 6px;
 }
 
-.offer ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.bottom .pieceGrid {
+  grid-template-columns: repeat(6, 96px);
+}
+
+.pieceGrid button {
+  display: grid;
+  justify-items: center;
+  padding: 4px 4px 7px;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 7%);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.pieceGrid button:hover:not(:disabled) {
+  background: rgb(255 255 255 / 15%);
+}
+
+.pieceGrid button[aria-pressed='true'] {
+  border-color: var(--accent-strong);
+  background: rgb(255 212 106 / 16%);
+}
+
+.pieceGrid button:disabled {
+  opacity: 0.32;
+  cursor: not-allowed;
+}
+
+.pieceGrid img {
+  width: 68px;
+  height: 68px;
 }
 
 /* ---- journal and end ---- */
@@ -782,8 +993,52 @@
   }
 
   .panel,
-  .offer {
+  .right .pieces {
     width: min(360px, calc(100vw - 16px));
+  }
+
+  .cameras {
+    flex: none;
+    flex-wrap: nowrap;
+  }
+
+  .tools kbd {
+    display: none;
+  }
+
+  .bottom .pieceGrid {
+    grid-template-columns: repeat(4, 78px);
+  }
+
+  .pieceGrid img {
+    width: 48px;
+    height: 48px;
+  }
+
+  .auction {
+    grid-template-columns: 1fr;
+  }
+
+  .raises button {
+    min-width: 76px;
+  }
+
+  .trade {
+    gap: 12px;
+    max-height: calc(100% - 150px);
+    padding: 16px;
+  }
+
+  .tradeSides {
+    gap: 8px;
+  }
+
+  .tradeSide {
+    padding: 10px;
+  }
+
+  .tiles {
+    grid-template-columns: 1fr;
   }
 
   .journal {
@@ -798,7 +1053,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .panel,
-  .offer,
   .bar,
   .auction,
   .drawn {

@@ -160,6 +160,93 @@ describe('actions', () => {
     expect(game.act(b, 'accept', { id })).toEqual({ ok: false, error: 'TRADE_GONE' });
   });
 
+  it('answer an offer with another one, even out of turn, in front of everybody', () => {
+    const game = start();
+    const [a, b, c] = game.state.players.map((player) => player.id) as [string, string, string];
+    game.state.deeds[5]!.owner = a;
+    const nothing = { cash: 0, spaces: [], jailCards: 0 };
+    const station = { ...nothing, spaces: [5] };
+    game.act(a, 'propose', { to: b, give: station, want: { ...nothing, cash: 300 } });
+    const first = game.state.trades[0]!.id;
+    const answer = { id: first, give: { ...nothing, cash: 200 }, want: station };
+    expect(game.act(c, 'counter', answer)).toEqual({ ok: false, error: 'TRADE_GONE' });
+    expect(game.act(a, 'counter', answer)).toEqual({ ok: false, error: 'TRADE_GONE' });
+    const tooMuch = { ...answer, give: { ...nothing, cash: 5000 } };
+    expect(game.act(b, 'counter', tooMuch)).toEqual({ ok: false, error: 'BAD_TRADE' });
+    expect(game.act(b, 'counter', answer)).toEqual({ ok: true });
+    expect(game.view(c)).toMatchObject({
+      trades: [{ from: b, to: a, opener: a, round: 2, previous: { from: a, give: station } }],
+    });
+    // The offer it answers is off the table, and nobody accepts their own.
+    const { id } = game.state.trades[0]!;
+    expect(game.act(b, 'accept', { id: first })).toEqual({ ok: false, error: 'TRADE_GONE' });
+    expect(game.act(b, 'accept', { id })).toEqual({ ok: false, error: 'TRADE_GONE' });
+    expect(game.act(a, 'accept', { id })).toEqual({ ok: true });
+    expect(game.state.deeds[5]!.owner).toBe(b);
+    expect(rules.playerOf(game.state, a).cash).toBe(1450);
+    expect(game.state.trades).toEqual([]);
+  });
+
+  it('keep one negotiation per opener, and tell who refused', () => {
+    const game = start();
+    const [a, b, c] = game.state.players.map((player) => player.id) as [string, string, string];
+    const nothing = { cash: 0, spaces: [], jailCards: 0 };
+    const gift = { give: { ...nothing, cash: 10 }, want: nothing };
+    game.act(a, 'propose', { ...gift, to: b });
+    game.act(b, 'counter', { ...gift, id: game.state.trades[0]!.id });
+    // Changing one's mind replaces the negotiation, whoever spoke last.
+    game.act(a, 'propose', { ...gift, to: c });
+    expect(game.state.trades).toMatchObject([{ from: a, to: c }]);
+    expect(game.act(c, 'refuse', { id: game.state.trades[0]!.id })).toEqual({ ok: true });
+    expect(game.state.trades).toEqual([]);
+    expect(game.state.events.at(-1)).toMatchObject({ type: 'refusal', player: c, other: a });
+  });
+
+  it('choose a piece, unless somebody has it', () => {
+    const game = open();
+    const [ann, bob] = game.state.players as [rules.PlayerState, rules.PlayerState];
+    expect(game.act(ann.id, 'piece', { piece: 'frog' })).toEqual({ ok: true });
+    expect(game.act(bob.id, 'piece', { piece: 'frog' })).toEqual({
+      ok: false,
+      error: 'PIECE_TAKEN',
+    });
+    expect(game.act(ann.id, 'piece', { piece: 'frog' })).toEqual({ ok: true });
+    expect(game.act(ann.id, 'piece', { piece: 'boot' })).toEqual({
+      ok: false,
+      error: 'INVALID_PAYLOAD',
+    });
+    const pieces = game.view(bob.id).players.map((player) => player.piece);
+    expect(new Set(pieces).size).toBe(3);
+    expect(pieces).toContain('frog');
+  });
+
+  it('give up at any time: everything goes back to the bank, and the others go on', () => {
+    const game = start();
+    const [a, b, c] = game.state.players.map((player) => player.id) as [string, string, string];
+    Object.assign(game.state.deeds[5]!, { owner: b, mortgaged: true });
+    expect(game.act(b, 'giveUp')).toEqual({ ok: true });
+    expect(game.act(b, 'giveUp')).toEqual({ ok: false, error: 'NOT_NOW' });
+    expect(game.state.deeds[5]).toEqual({ owner: null, houses: 0, mortgaged: false });
+    expect(turnOf(game)).toBe(a);
+    // During one's own turn, the next player begins theirs; the last one wins.
+    expect(game.act(a, 'giveUp')).toEqual({ ok: true });
+    expect(game.phase).toBe('over');
+    expect(rules.ranking(game.state).map(({ id }) => id)).toEqual([c, a, b]);
+  });
+
+  it('do not escape a debt by giving up', () => {
+    const game = start();
+    const me = turnOf(game);
+    const creditor = otherThan(game, me);
+    game.state.deeds[38]!.owner = me;
+    rules.currentOf(game.state).cash = 70;
+    game.state.debts = [{ from: me, to: creditor, amount: 100, reason: 'rent' }];
+    expect(game.act(me, 'giveUp')).toEqual({ ok: true });
+    expect(game.state.deeds[38]!.owner).toBe(creditor);
+    expect(rules.playerOf(game.state, creditor).cash).toBe(1320);
+    expect(game.state.debts).toEqual([]);
+  });
+
   it('let the host, and only the host, stop and rank', () => {
     const game = start();
     expect(game.act('bob', 'finish')).toEqual({ ok: false, error: 'NOT_HOST' });
@@ -274,7 +361,9 @@ function checkInvariants(game: Game): void {
     const total = state.decks[deck].length + held.length + onTable;
     if (total !== state.board.decks[deck].cards.length) problems.push(`cards of ${deck}`);
   }
-  if (!state.over && rules.currentOf(state).bankrupt && !state.auction) {
+  // Nobody's turn yet while the playing order is being drawn.
+  const drawn = state.step !== 'order';
+  if (!state.over && drawn && rules.currentOf(state).bankrupt && !state.auction) {
     problems.push('the turn of a bankrupt player');
   }
   if (state.over !== (game.phase === 'over')) problems.push('phase');
@@ -303,8 +392,12 @@ function botMove(game: Game, random: ReturnType<typeof seededRandom>): void {
       give: { cash: random.int(200), spaces: pick(from.id), jailCards: from.jailCards.length },
       want: { cash: random.int(200), spaces: pick(to.id), jailCards: 0 },
     });
-    const [trade] = state.trades;
-    if (trade && chance(60)) game.act(trade.to, chance(70) ? 'accept' : 'refuse', { id: trade.id });
+    for (let [trade] = state.trades; trade && chance(60); [trade] = state.trades) {
+      const { id, to: answers, give, want } = trade;
+      if (chance(50)) game.act(answers, 'accept', { id });
+      else if (chance(50)) game.act(answers, 'refuse', { id });
+      else game.act(answers, 'counter', { id, give: want, want: { ...give, cash: 0 } });
+    }
     if (state.over) return;
   }
 
@@ -365,7 +458,9 @@ function simulate(seed: number, absences: boolean) {
   let moves = 0;
   while (game.phase === 'playing' && moves++ < 6000) {
     const candidate = random.pick(game.state.players).id;
-    if (absences && random.int(150) === 0 && !gone.has(candidate)) {
+    if (absences && random.int(400) === 0) {
+      game.act(candidate, 'giveUp');
+    } else if (absences && random.int(150) === 0 && !gone.has(candidate)) {
       gone.add(candidate);
       game.leave(candidate);
     } else if (absences && random.int(60) === 0) {

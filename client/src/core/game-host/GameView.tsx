@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useState } from 'react';
+import type { CSSProperties } from 'react';
 import type { GameViewEnvelope, MediaRef, RoomView } from '@mini-jeux/shared';
 import { isErrorCode } from '@mini-jeux/shared';
 import { clientGames } from '../../games/registry.ts';
@@ -77,12 +78,23 @@ export function GameView({ room, envelope, session }: GameViewProps) {
   );
 
   return (
-    <div className={game.immersive ? `${styles.view} ${styles.immersive}` : styles.view}>
+    <div
+      className={game.immersive ? `${styles.view} ${styles.immersive}` : styles.view}
+      style={game.font === undefined ? undefined : fontVars(game.font)}
+    >
       {isHost && <HostBar session={session} />}
       {game.frame ? <Frame view={envelope.view}>{screen}</Frame> : screen}
     </div>
   );
 }
+
+const fontVars = (font: string) =>
+  ({
+    '--font': font,
+    '--font-title': font,
+    '--font-rounded': font,
+    fontFamily: font,
+  }) as CSSProperties;
 
 function messageOf(code: string, game: AnyClientGame | undefined): string {
   if (isErrorCode(code)) return codeMessage(code);

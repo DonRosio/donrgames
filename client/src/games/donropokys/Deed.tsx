@@ -6,7 +6,7 @@ import {
 } from '@mini-jeux/shared/games/donropokys-board';
 import type { DonropokysView } from '@mini-jeux/shared/games/donropokys';
 import type { TableAct } from './TableScreen.tsx';
-import { formatMoney, lookOf, nameOf } from './look.ts';
+import { colorOf, formatMoney, nameOf } from './look.ts';
 import { colorVars } from './css-vars.ts';
 import styles from './donropokys.module.css';
 
@@ -84,10 +84,7 @@ export function Deed({ view, index }: { view: DonropokysView; index: number }) {
           'À vendre'
         ) : (
           <>
-            <i
-              style={colorVars({ '--player': lookOf(view, owned).color })}
-              className={styles.dot}
-            />
+            <i style={colorVars({ '--player': colorOf(view, owned) })} className={styles.dot} />
             {nameOf(view, owned)}
             {deed?.mortgaged && ' · hypothéqué, aucun loyer'}
           </>

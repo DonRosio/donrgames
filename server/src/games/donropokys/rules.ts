@@ -28,16 +28,20 @@ import type {
   EndRule,
   GameEvent,
   MoneyReason,
+  Offer,
+  Piece,
   Step,
   Trade,
   TradeSide,
 } from '@mini-jeux/shared/games/donropokys';
+import { PIECES } from '@mini-jeux/shared/games/donropokys';
 import type { GameRandom } from '../../core/engine/random.ts';
 
 export interface PlayerState {
   id: string;
   /** Fixed, unlike the place in the playing order. */
   seat: number;
+  piece: Piece;
   /** Totals of the draw for the playing order, one more after each tie. */
   orderRolls: number[];
   cash: number;
@@ -631,8 +635,8 @@ export function redeem(state: TableState, index: number): void {
 // ---------------------------------------------------------------- trades
 
 /** Whether an offer can be carried out right now (checked when made, then when accepted). */
-export function isValidTrade(state: TableState, trade: Omit<Trade, 'id'>): boolean {
-  const { from, to, give: given, want } = trade;
+export function isValidTrade(state: TableState, offer: Offer): boolean {
+  const { from, to, give: given, want } = offer;
   const isPlaying = (id: string) => state.players.some((p) => p.id === id && !p.bankrupt);
   if (from === to || !isPlaying(from) || !isPlaying(to)) return false;
   const canHandOver = (id: string, side: TradeSide) =>
@@ -646,8 +650,35 @@ export function isValidTrade(state: TableState, trade: Omit<Trade, 'id'>): boole
   return canHandOver(from, given) && canHandOver(to, want);
 }
 
-export function carryOutTrade(state: TableState, trade: Trade): void {
-  state.trades = state.trades.filter((other) => other.id !== trade.id);
+/** Opens a negotiation. One at a time per player: a new one replaces the previous one. */
+export function openTrade(state: TableState, offer: Offer): void {
+  const { from, to } = offer;
+  state.trades = state.trades.filter((other) => other.opener !== from);
+  const id = state.nextTrade++;
+  state.trades.push({ ...offer, id, thread: id, opener: from, round: 1, previous: null });
+  emit(state, { type: 'offer', from, to, counter: false });
+}
+
+/** Answers an offer with another one: it is now up to the other player. */
+export function counterTrade(state: TableState, trade: Trade, offer: Offer): void {
+  const { from, to, give: given, want } = trade;
+  Object.assign(trade, offer, {
+    // A new number: nobody accepts an offer they have not seen.
+    id: state.nextTrade++,
+    round: trade.round + 1,
+    previous: { from, to, give: given, want },
+  });
+  emit(state, { type: 'offer', from: offer.from, to: offer.to, counter: true });
+}
+
+export function refuseTrade(state: TableState, trade: Trade, player: string): void {
+  state.trades = state.trades.filter((other) => other !== trade);
+  const other = trade.from === player ? trade.to : trade.from;
+  emit(state, { type: 'refusal', player, other });
+}
+
+export function carryOutTrade(state: TableState, trade: Offer): void {
+  state.trades = state.trades.filter((other) => other !== trade);
   emit(state, { type: 'trade', from: trade.from, to: trade.to });
   const sides = [
     [trade.from, trade.to, trade.give],
@@ -677,7 +708,7 @@ function chargeInterest(state: TableState, id: string, spaces: readonly number[]
 
 /**
  * Takes a player out: everything goes to the creditor, or back to the bank, unowned and free
- * of mortgage. Used for a debt that cannot be paid, and for a player who left.
+ * of mortgage. Used for a debt that cannot be paid, and for a player who gave up or left.
  */
 export function eliminate(state: TableState, env: Env, id: string, creditor: string | null): void {
   const player = playerOf(state, id);
@@ -785,6 +816,7 @@ export function createTable(
     players: env.random.shuffle(players).map((id, seat) => ({
       id,
       seat,
+      piece: PIECES[seat % PIECES.length]!,
       orderRolls: [],
       cash: options.startCash,
       position: 0,

@@ -2,7 +2,7 @@ import type { DonropokysView, GameEvent } from '@mini-jeux/shared/games/donropok
 import { JAIL_INDEX } from '@mini-jeux/shared/games/donropokys-board';
 import { describe } from './journal.ts';
 import type { JournalLine } from './journal.ts';
-import { lookOf, turnOf } from './look.ts';
+import { colorOf, turnOf } from './look.ts';
 import type { Turn } from './look.ts';
 import type { Stage } from './scene/stage.ts';
 import { playSound } from './sounds.ts';
@@ -71,6 +71,7 @@ export class Director {
   #snap(): void {
     const view = this.#view;
     for (const player of view.players) {
+      this.#stage.setPiece(player.id, player.piece);
       this.#stage.putToken(player.id, player.position, player.jail !== null, player.bankrupt);
     }
     view.deeds.forEach((_, index) => this.#drawDeed(index, false));
@@ -84,7 +85,7 @@ export class Director {
   #drawDeed(index: number, animated: boolean): void {
     const deed = this.#view.deeds[index];
     if (!deed) return;
-    const color = deed.owner === null ? null : lookOf(this.#view, deed.owner).color;
+    const color = deed.owner === null ? null : colorOf(this.#view, deed.owner);
     const { houses, mortgaged } = deed;
     this.#stage.setDeed(index, { color, houses, mortgaged }, animated);
   }
@@ -186,6 +187,12 @@ export class Director {
         return stage.wait(250);
       case 'auction':
         playSound('auction');
+        return;
+      case 'offer':
+        playSound('card');
+        return;
+      case 'refusal':
+        playSound('pay');
         return;
       case 'trade':
         playSound('free');

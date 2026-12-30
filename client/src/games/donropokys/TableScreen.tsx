@@ -13,12 +13,15 @@ import type { GameScreenProps } from '../../core/game-host/client-game.ts';
 import { resumeAudio } from '../../core/media/audio.ts';
 import { ConfirmDialog } from '../../core/ui/ConfirmDialog.tsx';
 import { Deed, ManageButtons } from './Deed.tsx';
+import { PiecePicker } from './PiecePicker.tsx';
+import type { Portraits } from './PiecePicker.tsx';
 import { PlayersPanel } from './PlayersPanel.tsx';
-import { Offers, SpaceName, TradeForm } from './Trades.tsx';
+import { SpaceName, TradeWindow } from './Trades.tsx';
+import type { Draft } from './Trades.tsx';
 import { AuctionPanel, DrawnCard, TurnBar, useSecondsLeft } from './TurnBar.tsx';
 import { colorVars } from './css-vars.ts';
 import type { Director, Shown } from './director.ts';
-import { formatMoney, lookOf, nameOf, turnOf } from './look.ts';
+import { colorOf, formatMoney, nameOf, turnOf } from './look.ts';
 import { neighbour } from './scene/layout.ts';
 import type { Direction } from './scene/layout.ts';
 import type { Stage } from './scene/stage.ts';
@@ -32,15 +35,18 @@ export type TableAct = <A extends ActionTypeOf<DonropokysContract>>(
 ) => Promise<boolean>;
 
 type Panel =
-  | { kind: 'space'; index: number }
-  | { kind: 'player'; id: string }
-  | { kind: 'trade'; partner: string }
-  | null;
+  { kind: 'space'; index: number } | { kind: 'player'; id: string } | { kind: 'pieces' } | null;
 
 interface Table {
   stage: Stage;
   director: Director;
 }
+
+/** What the camera follows when it is not over a space: the viewer's piece, or the whole board. */
+type Camera = 'mine' | 'board';
+
+/** Times the scene is set up again by itself after the graphics card dropped it. */
+const RECOVERIES = 3;
 
 const nothing = () => () => {};
 
@@ -71,50 +77,81 @@ export function TableScreen({
   const canvas = useRef<HTMLCanvasElement>(null);
   const latest = useRef(view);
   const [table, setTable] = useState<Table | null>(null);
+  const [portraits, setPortraits] = useState<Portraits | null>(null);
   const [failed, setFailed] = useState<'webgl' | 'loading' | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const recoveries = useRef(0);
   const [panel, setPanel] = useState<Panel>(null);
-  /** Space under the camera in the view from above, null in the normal view. */
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [camera, setCamera] = useState<Camera>('mine');
+  /** Space under the camera in the view from above, null in the other views. */
   const [above, setAbove] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [asking, setAsking] = useState<'bankrupt' | 'finish' | null>(null);
+  const [asking, setAsking] = useState<'bankrupt' | 'finish' | 'giveUp' | null>(null);
   const [journalOpen, setJournalOpen] = useState(() => window.innerWidth > 1100);
 
   // three.js is heavy: only loaded here, when a game starts.
   useEffect(() => {
     let gone = false;
-    let created: Table | null = null;
-    void Promise.all([import('./scene/stage.ts'), import('./director.ts')])
-      .then(([{ Stage }, { Director }]) => {
-        if (gone || !canvas.current) return;
-        const start = latest.current;
-        const tokens = start.players.map(({ id, seat }) => ({
-          id,
-          seat,
-          color: lookOf(start, id).color,
-        }));
-        const stage = new Stage(canvas.current, start.board, tokens, me.id);
-        stage.onPick = (index) => {
-          setPanel(index === null ? null : { kind: 'space', index });
-          if (index === null) return;
-          setAbove((current) => {
-            if (current !== null) stage.watchSpace(index);
-            return current === null ? null : index;
-          });
-        };
-        created = { stage, director: new Director(stage, start) };
-        created.director.update(latest.current);
-        setTable(created);
-      })
-      .catch((failure: unknown) => {
+    let retry = 0;
+    let stage: Stage | null = null;
+    let director: Director | null = null;
+    const install = async () => {
+      const [{ Stage }, { Director }, { drawPortraits }] = await Promise.all([
+        import('./scene/stage.ts'),
+        import('./director.ts'),
+        import('./scene/portraits.ts'),
+        // The texts of the scene are painted once: the font must be there.
+        document.fonts.load("bold 40px 'Donropokys'").catch(() => []),
+      ]);
+      if (gone || !canvas.current) return;
+      const start = latest.current;
+      const tokens = start.players.map(({ id, seat, piece }) => ({
+        id,
+        seat,
+        piece,
+        color: colorOf(start, id),
+      }));
+      stage = new Stage(canvas.current, start.board, tokens, me.id);
+      stage.onLost = () => {
+        director?.stop();
         if (gone) return;
-        console.error(failure);
-        setFailed(hasWebGL() ? 'loading' : 'webgl');
-      });
+        setTable(null);
+        if (recoveries.current++ >= RECOVERIES) return setFailed('webgl');
+        // The browser needs a moment to start the graphics card again.
+        retry = window.setTimeout(() => setAttempt((count) => count + 1), 1500);
+      };
+      stage.onPick = (index) => {
+        setPanel(index === null ? null : { kind: 'space', index });
+        if (index === null) return;
+        setAbove((current) => {
+          if (current !== null) stage?.watchSpace(index);
+          return current === null ? null : index;
+        });
+      };
+      let pictures: Portraits | null = null;
+      try {
+        pictures = drawPortraits();
+      } catch (failure) {
+        // Pieces are then chosen by name.
+        console.warn(failure);
+      }
+      await stage.ready;
+      if (gone) return;
+      director = new Director(stage, latest.current);
+      setPortraits(pictures);
+      setTable({ stage, director });
+    };
+    install().catch((failure: unknown) => {
+      if (gone) return;
+      console.error(failure);
+      setFailed(hasWebGL() ? 'loading' : 'webgl');
+    });
     return () => {
       gone = true;
-      created?.director.stop();
-      created?.stage.dispose();
+      window.clearTimeout(retry);
+      director?.stop();
+      stage?.dispose();
     };
   }, [attempt, me.id]);
 
@@ -138,15 +175,16 @@ export function TableScreen({
     async (type, payload) => {
       void resumeAudio();
       if (type === 'roll') {
-        // Back to one's own piece, where the dice fall.
+        // Back to where the dice fall.
         setAbove(null);
-        table?.stage.watchMine();
+        if (camera === 'mine') table?.stage.watchMine();
+        else table?.stage.watchBoard();
       }
       const result = await act(type, payload);
       setError(result.ok ? null : result.message);
       return result.ok;
     },
-    [act, table],
+    [act, table, camera],
   );
   useEffect(() => {
     if (error === null) return;
@@ -159,7 +197,8 @@ export function TableScreen({
   const active = playing !== null && self !== undefined && !self.bankrupt;
   const canManage = playing?.canManage ?? false;
   // The turn is over: so is the offer being written.
-  if (panel?.kind === 'trade' && !canManage) setPanel(null);
+  if (draft?.kind === 'new' && !canManage) setDraft(null);
+  const choosing = active && playing.order !== null;
   const position = view.players.find((player) => player.id === view.current)?.position ?? 0;
   const buying = playing?.step === 'buy' && !shown.busy && playing.debts.length === 0;
 
@@ -175,22 +214,40 @@ export function TableScreen({
 
   const close = () => setPanel(null);
 
-  /** From above, over a space; null goes back to the viewer's piece. */
-  const lookAt = (index: number | null) => {
+  /** From above, over a space. */
+  const watchSpace = (index: number) => {
     setAbove(index);
-    setPanel(index === null ? null : { kind: 'space', index });
-    if (index === null) table?.stage.watchMine();
-    else table?.stage.watchSpace(index);
+    setPanel({ kind: 'space', index });
+    table?.stage.watchSpace(index);
   };
-  const toggleAbove = () => lookAt(above === null ? (self?.position ?? 0) : null);
+  const watch = (next: Camera) => {
+    if (above !== null) setPanel(null);
+    setAbove(null);
+    setCamera(next);
+    if (next === 'mine') table?.stage.watchMine();
+    else table?.stage.watchBoard();
+  };
+  const toggleAbove = () => (above === null ? watchSpace(self?.position ?? 0) : watch(camera));
+  // A new scene starts on the viewer's piece.
+  useEffect(() => {
+    if (!table || view.phase === 'over') return;
+    if (above !== null) table.stage.watchSpace(above);
+    else if (camera === 'board') table.stage.watchBoard();
+    // Only for the scene that has just been set up.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [table]);
 
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     if (event.ctrlKey || event.metaKey || event.altKey || asking !== null) return;
     if (event.target instanceof Element && event.target.closest('input, textarea, select')) return;
     const direction = ARROWS[event.key];
-    if (event.key.toLowerCase() === 'r' && !event.repeat) toggleAbove();
-    else if (event.key === 'Escape' && above !== null) lookAt(null);
-    else if (direction && above !== null) lookAt(neighbour(above, direction));
+    const key = event.key.toLowerCase();
+    if (key === 'r' && !event.repeat) toggleAbove();
+    else if (key === 'p') watch('mine');
+    else if (key === 'e') watch('board');
+    else if (event.key === 'Escape' && draft !== null) setDraft(null);
+    else if (event.key === 'Escape' && above !== null) watch(camera);
+    else if (direction && above !== null) watchSpace(neighbour(above, direction));
     else return;
     event.preventDefault();
   });
@@ -202,13 +259,23 @@ export function TableScreen({
   return (
     <div className={styles.table}>
       <div className={styles.scene}>
-        <canvas ref={canvas} aria-label="Plateau de jeu en 3D : clique sur une case pour la voir" />
-        {!table && !failed && <p className={styles.loading}>On installe le plateau…</p>}
+        <canvas
+          key={attempt}
+          ref={canvas}
+          aria-label="Plateau de jeu en 3D : clique sur une case pour la voir"
+        />
+        {!table && !failed && (
+          <p className={styles.loading}>
+            {attempt === 0
+              ? 'On installe le plateau…'
+              : 'La carte graphique a décroché : on réinstalle le plateau…'}
+          </p>
+        )}
         {failed && (
           <div className={styles.loading} role="alert">
             <p>
               {failed === 'webgl'
-                ? 'La 3D ne démarre pas : ton navigateur n’a pas accès à la carte graphique. Redémarre le PC (souvent nécessaire après une mise à jour du pilote), ou active l’accélération graphique dans les réglages du navigateur.'
+                ? 'La 3D ne démarre pas : ton navigateur n’a pas accès à la carte graphique. Recharge la page (F5) : ta place est gardée. Si ça continue, redémarre le PC (souvent nécessaire après une mise à jour du pilote), ou active l’accélération graphique dans les réglages du navigateur.'
                 : 'La 3D ne démarre pas : le plateau n’a pas pu se charger.'}
             </p>
             <p>En attendant, tu peux jouer avec les boutons, sans le plateau.</p>
@@ -217,6 +284,7 @@ export function TableScreen({
               className="btn btn-small"
               onClick={() => {
                 setFailed(null);
+                recoveries.current = 0;
                 setAttempt((count) => count + 1);
               }}
             >
@@ -232,6 +300,7 @@ export function TableScreen({
           shown={shown}
           room={room}
           me={me.id}
+          portraits={portraits}
           onSelect={(id) =>
             setPanel(panel?.kind === 'player' && panel.id === id ? null : { kind: 'player', id })
           }
@@ -240,9 +309,11 @@ export function TableScreen({
       </div>
 
       <Tools
-        above={above !== null}
-        onAbove={toggleAbove}
-        onMine={() => lookAt(null)}
+        camera={above === null ? camera : 'above'}
+        onCamera={(next) => {
+          if (next !== 'above') watch(next);
+          else if (above === null) toggleAbove();
+        }}
         journalOpen={journalOpen}
         onJournal={() => setJournalOpen((o) => !o)}
       >
@@ -252,19 +323,31 @@ export function TableScreen({
           </button>
         )}
         {active && canManage && (
-          <>
-            <button
-              type="button"
-              onClick={() =>
-                setPanel({
-                  kind: 'trade',
-                  partner: view.players.find((p) => p.id !== me.id && !p.bankrupt)?.id ?? '',
-                })
-              }
-            >
-              Échanger
-            </button>
-          </>
+          <button
+            type="button"
+            onClick={() =>
+              setDraft({
+                kind: 'new',
+                partner: view.players.find((p) => p.id !== me.id && !p.bankrupt)?.id ?? '',
+              })
+            }
+          >
+            Échanger
+          </button>
+        )}
+        {active && !choosing && (
+          <button
+            type="button"
+            aria-pressed={panel?.kind === 'pieces'}
+            onClick={() => setPanel(panel?.kind === 'pieces' ? null : { kind: 'pieces' })}
+          >
+            Changer de pion
+          </button>
+        )}
+        {active && (
+          <button type="button" onClick={() => setAsking('giveUp')}>
+            Abandonner
+          </button>
         )}
         {playing && isHost && (
           <button type="button" onClick={() => setAsking('finish')}>
@@ -291,26 +374,18 @@ export function TableScreen({
             run={run}
             onClose={close}
             {...(active && canManage && panel.id !== me.id
-              ? { onTrade: () => setPanel({ kind: 'trade', partner: panel.id }) }
+              ? { onTrade: () => setDraft({ kind: 'new', partner: panel.id }) }
               : {})}
           />
         )}
-        {panel?.kind === 'trade' && playing && active && (
-          <TradeForm
-            key={panel.partner}
-            view={playing}
-            me={me.id}
-            partner={panel.partner}
-            run={run}
-            onClose={close}
-          />
+        {panel?.kind === 'pieces' && active && !choosing && (
+          <PiecePicker view={view} me={me.id} portraits={portraits} run={run} onClose={close} />
         )}
         {panel === null && buying && !playing.auction && (
           <section className={styles.panel} aria-label="Propriété à vendre">
             <Deed view={view} index={position} />
           </section>
         )}
-        {playing && <Offers view={playing} me={me.id} run={run} />}
       </div>
 
       {journalOpen && shown.journal.length > 0 && <Journal view={view} shown={shown} />}
@@ -324,6 +399,9 @@ export function TableScreen({
         {playing?.auction && (
           <AuctionPanel view={playing} me={me.id} run={run} serverNow={serverNow} />
         )}
+        {choosing && table && (
+          <PiecePicker view={view} me={me.id} portraits={portraits} run={run} />
+        )}
         {playing && (
           <TurnBar
             view={playing}
@@ -335,6 +413,9 @@ export function TableScreen({
           />
         )}
       </div>
+      {playing && (
+        <TradeWindow view={playing} me={me.id} draft={draft} onDraft={setDraft} run={run} />
+      )}
       {playing && !shown.busy && <DrawnCard view={playing} me={me.id} run={run} />}
       {view.phase === 'over' && !shown.busy && (
         <Final view={view} isHost={isHost} onClose={() => void run('close', {})} />
@@ -348,6 +429,23 @@ export function TableScreen({
           onConfirm={() => {
             setAsking(null);
             void run('finish', {});
+          }}
+          onCancel={() => setAsking(null)}
+        />
+      )}
+      {asking === 'giveUp' && (
+        <ConfirmDialog
+          title="Abandonner la partie ?"
+          message={
+            playing?.debts.some((debt) => debt.from === me.id && debt.to !== null)
+              ? 'Tout ce que tu as part à la personne à qui tu dois de l’argent. Tu restes dans le salon pour regarder la suite.'
+              : 'Tes biens retournent à la banque. Tu restes dans le salon pour regarder la suite.'
+          }
+          confirmLabel="J’abandonne"
+          danger
+          onConfirm={() => {
+            setAsking(null);
+            void run('giveUp', {});
           }}
           onCancel={() => setAsking(null)}
         />
@@ -389,10 +487,15 @@ function TimeLeft({ endsAt, serverNow }: { endsAt: number; serverNow: () => numb
   return left < 60 ? <> · {left} s</> : <> · {Math.ceil(left / 60)} min</>;
 }
 
+const CAMERAS = [
+  ['mine', 'Mon pion', 'P', 'La caméra suit ton pion'],
+  ['board', 'Vue d’ensemble', 'E', 'Tout le plateau'],
+  ['above', 'Case par case', 'R', 'Vue de dessus : les flèches vont d’une case à l’autre'],
+] as const;
+
 function Tools(props: {
-  above: boolean;
-  onAbove: () => void;
-  onMine: () => void;
+  camera: Camera | 'above';
+  onCamera: (camera: Camera | 'above') => void;
   journalOpen: boolean;
   onJournal: () => void;
   children: React.ReactNode;
@@ -404,18 +507,21 @@ function Tools(props: {
   };
   return (
     <div className={styles.tools} role="toolbar" aria-label="Outils">
+      <div className={styles.cameras} role="group" aria-label="Caméra">
+        {CAMERAS.map(([camera, label, key, title]) => (
+          <button
+            key={camera}
+            type="button"
+            aria-pressed={props.camera === camera}
+            aria-keyshortcuts={key}
+            onClick={() => props.onCamera(camera)}
+            title={title}
+          >
+            {label} <kbd>{key}</kbd>
+          </button>
+        ))}
+      </div>
       {props.children}
-      <button
-        type="button"
-        aria-pressed={props.above}
-        onClick={props.onAbove}
-        title="Touche R, puis les flèches pour aller d’une case à l’autre"
-      >
-        Vue de dessus (R)
-      </button>
-      <button type="button" onClick={props.onMine}>
-        Mon pion
-      </button>
       <button type="button" aria-pressed={props.journalOpen} onClick={props.onJournal}>
         Journal
       </button>
@@ -508,7 +614,7 @@ function Journal({ view, shown }: { view: DonropokysView; shown: Shown }) {
         <li
           key={line.seq}
           style={colorVars({
-            '--player': line.player === null ? '#d8c9a6' : lookOf(view, line.player).color,
+            '--player': line.player === null ? '#d8c9a6' : colorOf(view, line.player),
           })}
         >
           {line.text}
@@ -535,7 +641,7 @@ function Final({
       <h2>{nameOf(view, winner?.id ?? null)} rachète tout Paris</h2>
       <ol>
         {view.ranking.map(({ id, worth }) => (
-          <li key={id} style={colorVars({ '--player': lookOf(view, id).color })}>
+          <li key={id} style={colorVars({ '--player': colorOf(view, id) })}>
             <i className={styles.dot} />
             <b>{nameOf(view, id)}</b>
             <span>

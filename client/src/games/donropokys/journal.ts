@@ -79,6 +79,12 @@ export function describe(event: GameEvent, view: TableView): JournalLine | null 
       return line(event.player, `${name(event.player)} pioche : « ${event.text} »`);
     case 'unsold':
       return line(null, `Personne ne veut de ${place(event.space)}`);
+    case 'offer': {
+      const what = event.counter ? 'fait une contre-offre à' : 'propose un échange à';
+      return line(event.from, `${name(event.from)} ${what} ${name(event.to)}`);
+    }
+    case 'refusal':
+      return line(event.player, `${name(event.player)} ne veut pas de l’échange`);
     case 'trade':
       return line(event.from, `${name(event.from)} et ${name(event.to)} font affaire`);
     case 'bankrupt':

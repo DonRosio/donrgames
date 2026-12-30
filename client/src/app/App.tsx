@@ -2,6 +2,7 @@ import { Suspense, lazy } from 'react';
 import { HomePage } from '../core/pages/HomePage.tsx';
 import { RoomPage } from '../core/pages/RoomPage.tsx';
 import { Backdrop } from '../core/ui/Backdrop.tsx';
+import { ErrorBoundary } from '../core/ui/ErrorBoundary.tsx';
 import { matchRoute } from './routes.ts';
 import { usePathname } from './router.ts';
 
@@ -14,7 +15,9 @@ export function App() {
   return (
     <>
       <Backdrop />
-      <Page />
+      <ErrorBoundary>
+        <Page />
+      </ErrorBoundary>
     </>
   );
 }

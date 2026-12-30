@@ -5,6 +5,7 @@ import { TableScreen } from './TableScreen.tsx';
 export const donropokysClient = defineClientGame<DonropokysContract, DonropokysView>({
   id: 'donropokys',
   immersive: true,
+  font: "'Donropokys', system-ui, sans-serif",
   // The same component for both phases: the 3D scene stays mounted from one to the other.
   screens: { playing: TableScreen, over: TableScreen },
   errorMessages: {
@@ -25,5 +26,6 @@ export const donropokysClient = defineClientGame<DonropokysContract, DonropokysV
     CAN_STILL_PAY: 'Tu peux encore payer en vendant ou en hypothéquant.',
     BAD_TRADE: 'Cet échange n’est pas possible (argent, constructions ou biens manquants).',
     TRADE_GONE: 'Cette proposition n’est plus valable.',
+    PIECE_TAKEN: 'Quelqu’un joue déjà avec ce pion.',
   },
 });
