@@ -21,10 +21,17 @@ async function blowUp(defuser: Player) {
   } else if (await region('Morse').count()) {
     await region('Morse').getByRole('button', { name: 'Émettre' }).click();
   } else {
-    // Cutting every wire cuts a wrong one: there is only one right wire.
-    const wires = region('Fils').getByRole('button');
-    for (let i = 0; i < 6 && (await wires.nth(i).isVisible()); i++) {
-      await wires.nth(i).click();
+    // Neither of them: this bomb has all the others. One wire is right, the others are wrong; if
+    // the first one happens to be the right one, the symbols are pressed in any order.
+    const boom = defuser.page.getByRole('heading', { name: 'BOUM' });
+    for (const name of ['Fils', 'Symboles']) {
+      for (const button of await region(name).getByRole('button').all()) {
+        if (await button.isDisabled()) continue;
+        await button.click();
+        // Wait for the outcome: the bomb disappears when it blows up.
+        await expect(boom.or(button.and(defuser.page.locator(':disabled')))).toBeVisible();
+        if (await boom.isVisible()) return;
+      }
     }
   }
 }
