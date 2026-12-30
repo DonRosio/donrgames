@@ -22,10 +22,12 @@ import {
 import { createHotel, createHouse, createToken } from './models.ts';
 import { DIE_SIZE, createDice } from './dice.ts';
 import { billsFor, createBills } from './bills.ts';
+import { Definition } from './definition.ts';
 import type { Bills } from './bills.ts';
 import { throwDice } from './throw.ts';
 import { paintIcon } from '../icons.ts';
-import { addTerrace, disposeTree, frameMaterial, lightScene } from './surroundings.ts';
+import { addTerrace, disposeTree, lightScene, type Terrace } from './surroundings.ts';
+import { frameMaterial } from './table.ts';
 
 // The 3D scene: it draws and animates what it is told (director.ts), and knows no rule.
 
@@ -80,28 +82,6 @@ interface DeedPieces {
 /** What the camera looks at: the whole board, the viewer's piece, or a space from above. */
 type Shot = { kind: 'board' } | { kind: 'mine' } | { kind: 'above'; space: number };
 
-/**
- * Pixels drawn per pixel of the page, from the finest to the lightest. Above 1 on an ordinary
- * screen, the picture is drawn larger than shown: finer texts and edges.
- */
-const DEFINITIONS = [2, 1.5, 1.25, 1, 0.8, 0.5] as const;
-/** Rank of the ordinary definition: a pixel for a pixel. */
-const ORDINARY = DEFINITIONS.indexOf(1);
-/** Below this many images per second, for as long as this, the picture is made lighter. */
-const SLOW = 42;
-const SLOW_SECONDS = 2.4;
-/** The last steps make the picture blurry: they wait until it is really jerky. */
-const VERY_SLOW = 20;
-/** Below this, there is no graphics card at work: straight to the lightest picture. */
-const HOPELESS = 8;
-/** After this long without slowness, a finer picture gets another chance. */
-const CALM_SECONDS = 25;
-/** Time of the graphics card per image (ms) that leaves room for a finer picture. */
-const ROOM = 5;
-
-/** Side of the shadow picture on the slowest machines. */
-const LIGHT_SHADOWS = 1024;
-
 /** How far ahead of the viewer's piece the camera aims. */
 const AHEAD = 6;
 
@@ -136,6 +116,7 @@ export class Stage {
   #goal = { target: new THREE.Vector3(), orbit: new THREE.Spherical(), lens: 50 };
   #disposed = false;
   readonly #definition: Definition;
+  readonly #terrace: Terrace;
   readonly #bills: Bills;
   /** What stands in the way of the dice. */
   readonly #piles: readonly Box[];
@@ -171,7 +152,7 @@ export class Stage {
 
     const sun = lightScene(this.#scene, this.#renderer, small ? 1024 : 2048);
     this.#definition = new Definition(this.#renderer, sun, small);
-    addTerrace(this.#scene);
+    this.#terrace = addTerrace(this.#scene);
     const painted = this.#addBoard(board, small ? 2048 : 4096);
     this.#piles = this.#addDecks(board.palette !== undefined);
 
@@ -382,6 +363,7 @@ export class Stage {
     this.#skipped = !busy && !this.#skipped;
     if (this.#skipped) return;
 
+    if (!this.#still) this.#terrace.live(time / 1000);
     const pulse = 0.5 + 0.5 * Math.sin(time / 260);
     const token = this.#current === null ? undefined : this.#tokens.get(this.#current);
     this.#halo.visible = token?.group.visible ?? false;
@@ -949,108 +931,4 @@ function mortgageTexture(): THREE.CanvasTexture {
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
-}
-
-/** Finds the finest picture that this computer draws smoothly. */
-class Definition {
-  readonly #renderer: THREE.WebGLRenderer;
-  readonly #gl: WebGL2RenderingContext;
-  /** Measures the time of the graphics card; not every browser gives it. */
-  readonly #timer: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null;
-  #query: WebGLQuery | null = null;
-  #waiting = false;
-  #level: number;
-  /** Levels finer than this one proved too slow. */
-  #finest = 0;
-  #slow = 0;
-  /** Late images since the last time the pace was right. */
-  #late = 0;
-  #calm = 0;
-  #costs: number[] = [];
-  readonly #sun: THREE.DirectionalLight;
-
-  constructor(renderer: THREE.WebGLRenderer, sun: THREE.DirectionalLight, small: boolean) {
-    this.#renderer = renderer;
-    this.#sun = sun;
-    this.#gl = renderer.getContext() as WebGL2RenderingContext;
-    this.#timer = this.#gl.getExtension('EXT_disjoint_timer_query_webgl2') as never;
-    // Starts from what the screen can show.
-    const wanted = Math.max(1, Math.min(window.devicePixelRatio, small ? 1.5 : 2));
-    this.#level = DEFINITIONS.findIndex((pixels) => pixels <= wanted);
-    this.#apply();
-  }
-
-  #apply(): void {
-    this.#renderer.setPixelRatio(DEFINITIONS[this.#level]!);
-    this.#slow = this.#late = this.#calm = 0;
-    this.#costs = [];
-  }
-
-  /** Draws, and learns from it. `elapsed`: seconds since the last image, null after a pause. */
-  measure(elapsed: number | null, draw: () => void): void {
-    // First: changing the size of the picture erases it.
-    if (this.#timer !== null && this.#waiting) this.#read(this.#timer);
-    // A long time may only be a page coming back from the background: it counts, but not for much.
-    if (elapsed !== null) this.#watch(Math.min(elapsed, 0.5));
-    const gl = this.#gl;
-    const timer = this.#waiting || this.#level <= this.#finest ? null : this.#timer;
-    if (timer === null) return draw();
-    this.#query ??= gl.createQuery();
-    gl.beginQuery(timer.TIME_ELAPSED_EXT, this.#query!);
-    draw();
-    gl.endQuery(timer.TIME_ELAPSED_EXT);
-    this.#waiting = true;
-  }
-
-  #watch(elapsed: number): void {
-    // Loading and compiling slow every machine down for a moment: only a lasting slowness counts.
-    const late = elapsed > 1 / (this.#level < DEFINITIONS.length - 2 ? SLOW : VERY_SLOW);
-    this.#slow = Math.max(0, this.#slow + (late ? elapsed : -elapsed));
-    this.#late = this.#slow === 0 ? 0 : this.#late + 1;
-    this.#calm = late && this.#slow > 0.5 ? 0 : this.#calm + elapsed;
-    if (this.#calm > CALM_SECONDS && this.#level === this.#finest && this.#level > 0) {
-      // Another program may have been using the graphics card.
-      this.#finest--;
-      this.#calm = 0;
-      if (this.#level > ORDINARY) this.#change(this.#level - 1);
-      return;
-    }
-    if (this.#slow < SLOW_SECONDS) return;
-    const lightest = DEFINITIONS.length - 1;
-    const hopeless = this.#late < SLOW_SECONDS * HOPELESS;
-    if (hopeless || this.#level === lightest) this.#lightenShadows();
-    if (this.#level === lightest) return;
-    this.#finest = hopeless ? lightest : this.#level + 1;
-    this.#change(this.#finest);
-  }
-
-  /** Coarser shadows. Without any, every material would be compiled again: a long freeze. */
-  #lightenShadows(): void {
-    const { shadow } = this.#sun;
-    if (shadow.mapSize.width <= LIGHT_SHADOWS) return;
-    shadow.mapSize.setScalar(LIGHT_SHADOWS);
-    shadow.map?.dispose();
-    shadow.map = null;
-    this.#renderer.shadowMap.needsUpdate = true;
-  }
-
-  #change(level: number): void {
-    this.#level = level;
-    this.#apply();
-  }
-
-  #read(timer: { GPU_DISJOINT_EXT: number }): void {
-    const gl = this.#gl;
-    if (gl.getQueryParameter(this.#query!, gl.QUERY_RESULT_AVAILABLE) !== true) return;
-    this.#waiting = false;
-    if (gl.getParameter(timer.GPU_DISJOINT_EXT) === true) return;
-    this.#costs.push((gl.getQueryParameter(this.#query!, gl.QUERY_RESULT) as number) / 1e6);
-    if (this.#costs.length < 40) return;
-    const usual = this.#costs.toSorted((a, b) => a - b)[30]!;
-    this.#costs = [];
-    const finer = DEFINITIONS[this.#level - 1];
-    // Twice as many pixels cost about twice as much.
-    if (finer === undefined || usual * (finer / DEFINITIONS[this.#level]!) ** 2 > ROOM) return;
-    this.#change(this.#level - 1);
-  }
 }

@@ -1,96 +1,23 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { archShape, Model, type Finish, type Triple } from './paint.ts';
 
 // Monuments of Paris in the background, at the end of wide avenues. Simplified, larger than life,
 // and all from before 1914. Built from simple shapes, their front toward +z, their feet on y = 0,
 // each one baked into a single mesh.
 
-const LIMESTONE = '#e6c9a2';
-const SHADE = '#c39f78';
-const OPENING = '#5b4048';
-const WHITE_STONE = '#f3e6d6';
-const SLATE = '#59627c';
-const LEAD = '#8791a5';
-const GOLD = '#f0b83c';
-const BRONZE = '#6f9180';
-const LAWN = '#55753a';
-
-type Triple = readonly [number, number, number];
-
-class Model {
-  readonly #parts: THREE.BufferGeometry[] = [];
-
-  add(geometry: THREE.BufferGeometry, color: string, at: Triple = [0, 0, 0], turn = 0): this {
-    const part = geometry.index ? geometry.toNonIndexed() : geometry;
-    if (turn !== 0) part.rotateY(turn);
-    part.translate(...at).deleteAttribute('uv');
-    const tint = new THREE.Color(color);
-    const colors = new Float32Array(part.getAttribute('position').count * 3);
-    for (let i = 0; i < colors.length; i += 3) tint.toArray(colors, i);
-    part.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    this.#parts.push(part);
-    return this;
-  }
-
-  /** A block standing on `y`. */
-  block(color: string, [w, h, d]: Triple, [x, y, z]: Triple = [0, 0, 0]): this {
-    return this.add(new THREE.BoxGeometry(w, h, d), color, [x, y + h / 2, z]);
-  }
-
-  column(color: string, radius: number, height: number, [x, y, z]: Triple, sides = 12): this {
-    return this.add(new THREE.CylinderGeometry(radius * 0.88, radius, height, sides), color, [
-      x,
-      y + height / 2,
-      z,
-    ]);
-  }
-
-  /** A roof with two slopes along z, or along x. */
-  gable(color: string, [w, h, d]: Triple, [x, y, z]: Triple, alongX = false): this {
-    const shape = new THREE.Shape();
-    shape
-      .moveTo(-w / 2, 0)
-      .lineTo(w / 2, 0)
-      .lineTo(0, h)
-      .closePath();
-    const roof = new THREE.ExtrudeGeometry(shape, { depth: d, bevelEnabled: false });
-    roof.translate(0, 0, -d / 2);
-    return this.add(roof, color, [x, y, z], alongX ? Math.PI / 2 : 0);
-  }
-
-  /** A dome, `stretch` times higher than half a ball. */
-  dome(color: string, radius: number, stretch: number, [x, y, z]: Triple): this {
-    const half = new THREE.SphereGeometry(radius, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2);
-    return this.add(half.scale(1, stretch, 1), color, [x, y, z]);
-  }
-
-  /** A dark doorway or window with a round top, on a face turned toward +z. */
-  arch(width: number, height: number, [x, y, z]: Triple, turn = 0): this {
-    return this.add(new THREE.ShapeGeometry(archShape(width, height), 8), OPENING, [x, y, z], turn);
-  }
-
-  build(): THREE.Mesh {
-    const model = new THREE.Mesh(mergeGeometries(this.#parts), PAINT);
-    this.#parts.forEach((part) => part.dispose());
-    return model;
-  }
-}
-
-const PAINT = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
-
-function archShape(width: number, height: number): THREE.Shape {
-  const half = width / 2;
-  const shape = new THREE.Shape();
-  shape
-    .moveTo(-half, 0)
-    .lineTo(half, 0)
-    .lineTo(half, height - half);
-  shape.absarc(0, height - half, half, 0, Math.PI, false);
-  return shape.closePath() as THREE.Shape;
-}
+const LIMESTONE: Finish = ['#f0dcbd', 'stone'];
+const SHADE: Finish = ['#d2b38f', 'stone'];
+const OPENING: Finish = ['#4a3540', 'plain'];
+const WHITE_STONE: Finish = ['#fbf3e6', 'stone'];
+const SLATE: Finish = ['#7681a0', 'grain'];
+const LEAD: Finish = ['#a9b4c4', 'stone'];
+const GOLD: Finish = ['#ffe04a', 'plain'];
+const BRONZE: Finish = ['#6fa08c', 'grain'];
+const LAWN: Finish = ['#8cc552', 'grass'];
+const PAVING: Finish = ['#d8bfa4', 'paving'];
 
 /** Arc de Triomphe. */
-function triumphalArch(): THREE.Mesh {
+function triumphalArch(): Model {
   const front = new THREE.Shape();
   front.moveTo(-17, 0).lineTo(17, 0).lineTo(17, 34).lineTo(-17, 34).closePath();
   front.holes.push(archShape(11, 23));
@@ -112,21 +39,21 @@ function triumphalArch(): THREE.Mesh {
       // The high reliefs, and the panels above them.
       model
         .block(SHADE, [7, 9.5, 1.4], [side * 11.3, 5, face * 7.9])
-        .block('#d6b48c', [4.2, 3, 2.2], [side * 11.3, 14, face * 7.9])
+        .block(['#e2c49c', 'stone'], [4.2, 3, 2.2], [side * 11.3, 14, face * 7.9])
         .block(SHADE, [7, 4, 0.6], [side * 11.3, 18.6, face * 7.7]);
     }
     for (let i = -7; i <= 7; i++) model.block(SHADE, [1.1, 3.6, 0.5], [i * 2.25, 27.8, face * 7.7]);
   }
   for (const side of [1, -1]) model.arch(6, 14, [side * 17.05, 0, 0], (side * Math.PI) / 2);
-  return model.build();
+  return model;
 }
 
 /** Sacré-Cœur, on its hill. */
-function whiteBasilica(): THREE.Mesh {
+function whiteBasilica(): Model {
   const hill = 15;
   const model = new Model()
     .add(new THREE.CylinderGeometry(24, 40, hill, 24), LAWN, [0, hill / 2, 0])
-    .add(new THREE.BoxGeometry(8, 0.8, 22).rotateX(0.753), '#e0cdb2', [0, 7.8, 32])
+    .add(new THREE.BoxGeometry(8, 0.8, 22).rotateX(0.753), ['#efe0c8', 'paving'], [0, 7.8, 32])
     .block(WHITE_STONE, [26, 11, 28], [0, hill, -2])
     .block(WHITE_STONE, [20, 12, 6], [0, hill, 13]);
   for (const x of [-6, 0, 6]) model.arch(4.2, 8, [x, hill + 0.5, 16.05]);
@@ -148,11 +75,11 @@ function whiteBasilica(): THREE.Mesh {
   model
     .block(WHITE_STONE, [6, 23, 6], [0, hill, -20])
     .dome(WHITE_STONE, 3.2, 2, [0, hill + 23, -20]);
-  return model.build();
+  return model;
 }
 
 /** Notre-Dame. */
-function gothicCathedral(): THREE.Mesh {
+function gothicCathedral(): Model {
   const model = new Model()
     .block(LIMESTONE, [28, 23, 9], [0, 0, 20])
     .block(LIMESTONE, [15, 19, 46], [0, 0, -7])
@@ -172,8 +99,8 @@ function gothicCathedral(): THREE.Mesh {
   for (const x of [-9, 9]) model.arch(4, 7, [x, 12, 24.6]);
   model
     .add(new THREE.CircleGeometry(4.1, 24), SHADE, [0, 15.8, 24.6])
-    .add(new THREE.CircleGeometry(3.3, 24), '#4d5f94', [0, 15.8, 24.7])
-    .add(new THREE.CircleGeometry(1.1, 12), '#d98a5a', [0, 15.8, 24.8]);
+    .add(new THREE.CircleGeometry(3.3, 24), ['#4d5f94', 'plain'], [0, 15.8, 24.7])
+    .add(new THREE.CircleGeometry(1.1, 12), ['#d98a5a', 'plain'], [0, 15.8, 24.8]);
   // The spire, and the flying buttresses.
   model.add(new THREE.ConeGeometry(1.7, 19, 8), SLATE, [0, 33.5, -5]);
   for (const side of [1, -1]) {
@@ -184,11 +111,11 @@ function gothicCathedral(): THREE.Mesh {
         .block(LIMESTONE, [1.4, 13, 1.6], [side * 13.4, 0, z]);
     }
   }
-  return model.build();
+  return model;
 }
 
 /** The Panthéon. */
-function pantheon(): THREE.Mesh {
+function pantheon(): Model {
   const model = new Model()
     .block(LIMESTONE, [36, 17, 22], [0, 0, -8])
     .block(LIMESTONE, [22, 17, 38], [0, 0, -8])
@@ -215,12 +142,11 @@ function pantheon(): THREE.Mesh {
     .column(LIMESTONE, 7.6, 3, [0, 30.8, -8], 24)
     .dome(LEAD, 7.8, 1.15, [0, 33.6, -8])
     .column(LIMESTONE, 1.7, 4.4, [0, 42, -8], 10)
-    .dome(LEAD, 1.8, 1.5, [0, 46.4, -8])
-    .build();
+    .dome(LEAD, 1.8, 1.5, [0, 46.4, -8]);
 }
 
 /** Les Invalides, under their golden dome. */
-function goldenDome(): THREE.Mesh {
+function goldenDome(): Model {
   const model = new Model()
     .block(LIMESTONE, [74, 12, 11], [0, 0, 10])
     .gable(SLATE, [12, 5.5, 74], [0, 12, 10], true)
@@ -250,17 +176,16 @@ function goldenDome(): THREE.Mesh {
     model.column(WHITE_STONE, 0.8, 9.4, [x * 9.2, 21, -12 + z * 9.2], 8);
     // The ribs of the dome.
     const rib = new THREE.TorusGeometry(8.3, 0.28, 4, 10, Math.PI / 2).scale(1, 1.25, 1);
-    model.add(rib, '#c98a1e', [0, 36, -12], angle);
+    model.add(rib, ['#d08a1e', 'plain'], [0, 36, -12], angle);
   }
   return model
     .column(GOLD, 1.9, 4.4, [0, 45.8, -12], 10)
     .dome(GOLD, 1.9, 1.4, [0, 50.2, -12])
-    .add(new THREE.ConeGeometry(0.7, 7, 8), GOLD, [0, 55.6, -12])
-    .build();
+    .add(new THREE.ConeGeometry(0.7, 7, 8), GOLD, [0, 55.6, -12]);
 }
 
 /** The July Column of the Bastille, and its golden genius. */
-function julyColumn(): THREE.Mesh {
+function julyColumn(): Model {
   const wing = (side: number) =>
     new THREE.ConeGeometry(0.8, 5, 4).scale(1, 1, 0.35).rotateZ(side * 0.95);
   return new Model()
@@ -276,31 +201,35 @@ function julyColumn(): THREE.Mesh {
     .column(GOLD, 0.7, 4.4, [0, 50, 0], 8)
     .add(new THREE.SphereGeometry(0.75, 8, 6), GOLD, [0, 55, 0])
     .add(wing(1), GOLD, [-2, 53.6, -0.5])
-    .add(wing(-1), GOLD, [2, 53.6, -0.5])
-    .build();
+    .add(wing(-1), GOLD, [2, 53.6, -0.5]);
 }
 
 /** The obelisk of the Concorde, between its two fountains. */
-function obelisk(): THREE.Mesh {
+function obelisk(): Model {
   const model = new Model()
     .block(WHITE_STONE, [13, 2, 13], [0, 0, 0])
-    .block('#c98f78', [6, 7, 6], [0, 2, 0])
-    .add(new THREE.CylinderGeometry(1.75, 2.9, 33, 4), '#d9a184', [0, 25.5, 0], Math.PI / 4)
+    .block(['#d9a58c', 'stone'], [6, 7, 6], [0, 2, 0])
+    .add(
+      new THREE.CylinderGeometry(1.75, 2.9, 33, 4),
+      ['#e6b597', 'stone'],
+      [0, 25.5, 0],
+      Math.PI / 4,
+    )
     .add(new THREE.ConeGeometry(1.75, 4, 4), GOLD, [0, 44, 0], Math.PI / 4);
   for (const x of [-22, 22]) {
     model
       .add(new THREE.CylinderGeometry(9, 9.6, 1.8, 24), SHADE, [x, 0.9, 0])
-      .add(new THREE.CylinderGeometry(8.2, 8.2, 0.3, 24), '#9fc4d8', [x, 1.8, 0])
+      .add(new THREE.CylinderGeometry(8.2, 8.2, 0.3, 24), ['#a9cfe2', 'plain'], [x, 1.8, 0])
       .column(BRONZE, 1, 7, [x, 1.8, 0], 10)
       .add(new THREE.CylinderGeometry(4.6, 1.6, 1.2, 18), BRONZE, [x, 6, 0])
       .add(new THREE.CylinderGeometry(2.6, 0.9, 1, 14), BRONZE, [x, 9.4, 0]);
   }
-  return model.build();
+  return model;
 }
 
 export interface Monument {
   /** Null: the Eiffel Tower, made on its own. */
-  build: (() => THREE.Mesh) | null;
+  build: (() => Model) | null;
   x: number;
   z: number;
   /** Radius of its square, without buildings. */
@@ -309,10 +238,8 @@ export interface Monument {
   scale?: number;
   /** Half the width of its avenue, near it: it narrows toward the table. */
   avenue: number;
-  ground: string;
+  ground: Finish;
 }
-
-const PAVING = '#a5806c';
 
 /** Two or three on each side of the board: whatever the seat, there is something to look at. */
 export const MONUMENTS: readonly Monument[] = [
@@ -330,7 +257,8 @@ export const MONUMENTS: readonly Monument[] = [
 export function isOpen(x: number, z: number, width: number): boolean {
   return MONUMENTS.some((monument) => {
     const far = Math.hypot(monument.x, monument.z);
-    if (Math.hypot(x - monument.x, z - monument.z) < monument.clear) return true;
+    const near = Math.hypot(x - monument.x, z - monument.z);
+    if (near < monument.clear + width / 2) return true;
     const along = (x * monument.x + z * monument.z) / far;
     if (along < 0 || along > far) return false;
     const aside = Math.abs(x * monument.z - z * monument.x) / far;
@@ -338,60 +266,14 @@ export function isOpen(x: number, z: number, width: number): boolean {
   });
 }
 
-/** The monuments, their avenues and their trees, on the ground at y = 0. */
-export function createMonuments(): THREE.Group {
-  const group = new THREE.Group();
-  const paths = new Model();
-  const trees: THREE.Vector3[] = [];
-  for (const { build, x, z, scale = 1, clear, avenue, ground } of MONUMENTS) {
-    const far = Math.hypot(x, z);
-    const facing = Math.atan2(-x, -z);
-    if (build) {
-      const model = build();
-      model.position.set(x, 0, z);
-      model.rotation.y = facing;
-      model.scale.setScalar(scale);
-      group.add(model);
-    }
-    paths.add(new THREE.CircleGeometry(clear, 32).rotateX(-Math.PI / 2), ground, [x, 0.2, z]);
-    const lane = new THREE.PlaneGeometry(avenue * 0.8, far - 40).rotateX(-Math.PI / 2);
-    paths.add(lane.translate(0, 0, (far - 40) / 2), ground, [x, 0.1, z], facing);
-    // Two rows of trees along the avenue, seen past the edge of the table.
-    const [aheadX, aheadZ] = [x / far, z / far];
-    for (let along = 82; along < far - clear * 0.75; along += 4.6) {
-      const aside = Math.min((avenue * along) / far, avenue * 0.8) * 0.82 + 1;
-      for (const side of [1, -1]) {
-        trees.push(
-          new THREE.Vector3(
-            aheadX * along - aheadZ * aside * side,
-            0,
-            aheadZ * along + aheadX * aside * side,
-          ),
-        );
-      }
-    }
-  }
-  group.add(paths.build(), plant(trees));
-  return group;
-}
-
-function plant(places: readonly THREE.Vector3[]): THREE.InstancedMesh {
-  const crown = new THREE.IcosahedronGeometry(1, 1).translate(0, 1.5, 0);
-  const leaves = new THREE.MeshLambertMaterial({ color: '#ffffff' });
-  const trees = new THREE.InstancedMesh(crown, leaves, places.length);
-  const tree = new THREE.Object3D();
-  const tint = new THREE.Color();
-  places.forEach((place, i) => {
-    tree.position.copy(place);
-    tree.rotation.y = i;
-    tree.scale.set(2.1, 2.7 + Math.random(), 2.1);
-    tree.updateMatrix();
-    trees.setMatrixAt(i, tree.matrix);
-    trees.setColorAt(
-      i,
-      tint.setHSL(0.26 + Math.random() * 0.05, 0.45, 0.13 + Math.random() * 0.06),
-    );
+/** The monuments, on the streets. */
+export function createMonuments(paint: THREE.Material): THREE.Mesh[] {
+  return MONUMENTS.flatMap(({ build, x, z, scale = 1 }) => {
+    if (!build) return [];
+    const place = new THREE.Matrix4()
+      .makeRotationY(Math.atan2(-x, -z))
+      .scale(new THREE.Vector3(scale, scale, scale))
+      .setPosition(x, 0, z);
+    return [build().build(paint, place)];
   });
-  trees.computeBoundingSphere();
-  return trees;
 }
