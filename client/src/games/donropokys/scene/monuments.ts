@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { archShape, Model, type Finish, type Triple } from './paint.ts';
+import { archShape, Model, seeded, type Finish, type Triple } from './paint.ts';
 
 // Monuments of Paris in the background, at the end of wide avenues. Simplified, larger than life,
-// and all from before 1914. Built from simple shapes, their front toward +z, their feet on y = 0,
+// and all from before 1914 but the glass pyramids. Built from simple shapes, their front toward +z, their feet on y = 0,
 // each one baked into a single mesh.
 
 const LIMESTONE: Finish = ['#f0dcbd', 'stone'];
@@ -227,6 +227,160 @@ function obelisk(): Model {
   return model;
 }
 
+const GLASS = ['#ffd890', '#d9cfd6', '#a9c4ee', '#8ab4f0', '#6f9fe6', '#5c8bd8'] as const;
+const LATTICE: Finish = ['#59637c', 'plain'];
+const LIT: Finish = ['#ffe08a', 'plain'];
+const TILES: Finish = ['#66739c', 'stone'];
+
+/** The Louvre around its courtyard, open toward the table, and its glass pyramids. */
+function palace(): Model {
+  const model = new Model();
+  const [side, back] = [28, -17];
+  /** A block with a tall roof cut flat at the top. */
+  const pavilion = (w: number, h: number, d: number, x: number, z: number, roof: number) => {
+    const slopes = new THREE.CylinderGeometry(0.42, Math.SQRT1_2, roof, 4, 1)
+      .rotateY(Math.PI / 4)
+      .scale(w * 1.04, 1, d * 1.04)
+      .toNonIndexed();
+    slopes.computeVertexNormals();
+    model
+      .block(LIMESTONE, [w, h, d], [x, 0, z])
+      .block(SHADE, [w + 1, 0.9, d + 1], [x, h - 0.4, z])
+      .add(slopes, TILES, [x, h + 0.5 + roof / 2, z])
+      .block(SHADE, [w * 0.62, 0.5, d * 0.62], [x, h + 0.5 + roof, z]);
+  };
+  model.block(LIMESTONE, [56, 13, 9], [0, 0, back]).gable(TILES, [9.8, 5, 56], [0, 13, back], true);
+  for (const y of [6.2, 12.5]) model.block(SHADE, [47, 0.7, 9.8], [0, y, back]);
+  for (const x of [-side, side]) {
+    model.block(LIMESTONE, [9, 13, 36], [x, 0, 1]).gable(TILES, [9.8, 5, 36], [x, 13, 1]);
+    for (const y of [6.2, 12.5]) model.block(SHADE, [9.8, 0.7, 36], [x, y, 1]);
+    pavilion(11, 16, 12, x, back, 7);
+    pavilion(10.6, 16, 9, x, 1.5, 7);
+    pavilion(11, 16, 9, x, 18, 7);
+  }
+  pavilion(14, 20, 12, 0, back, 9);
+
+  /** Light behind a window, in its dark frame. */
+  const glow = (w: number, h: number, [x, y, z]: Triple, turn = 0) =>
+    model.add(
+      new THREE.ShapeGeometry(archShape(w, h), 6),
+      LIT,
+      [x + Math.sin(turn) * 0.1, y, z + Math.cos(turn) * 0.1],
+      turn,
+    );
+  // Arcades below, tall windows above: some rooms are still lit.
+  const random = seeded(21);
+  const bay = ([x, z]: readonly [number, number], turn: number, top = 7.5) => {
+    model.arch(2.1, 4.7, [x, 0.7, z], turn);
+    model.arch(1.8, 4.1, [x, top, z], turn);
+    if (random() < 0.4) glow(1.1, 3.3, [x, top + 0.35, z], turn);
+  };
+  for (const s of [1, -1]) {
+    for (const x of [9.2, 12.6, 16, 19.4]) bay([x * s, back + 4.55], 0);
+    for (const z of [-8.6, -5.4, 9, 12]) bay([s * (side - 4.55), z], (-s * Math.PI) / 2);
+    for (const z of [-0.6, 3.6]) bay([s * (side - 5.35), z], (-s * Math.PI) / 2);
+    for (const z of [16, 20]) bay([s * (side - 5.55), z], (-s * Math.PI) / 2);
+    for (const x of [-3.4, 0, 3.4]) bay([s * side + x, 22.55], 0);
+  }
+  for (const x of [-4.4, 4.4]) bay([x, back + 6.05], 0);
+  model
+    .arch(4, 7.6, [0, 0, back + 6.05])
+    .arch(3, 6.4, [0, 10.6, back + 6.05])
+    .gable(LIMESTONE, [8, 2.8, 1], [0, 20.4, back + 6]);
+
+  glow(2.2, 5.6, [0, 10.9, back + 6.05]);
+
+  glassPyramid(model, 22, 14, 10, [0, 0.5, 5]);
+  for (const [x, z] of [
+    [-17.4, 5],
+    [17.4, 5],
+    [0, -8.8],
+  ] as const) {
+    glassPyramid(model, 6, 4, 4, [x, 0.5, z]);
+  }
+  // Basins cut in triangles, on both sides of the way in.
+  for (const s of [1, -1]) {
+    for (const [grow, height, look] of [
+      [1, 0.8, WHITE_STONE],
+      [0.84, 1, ['#9cc4e4', 'plain']],
+    ] as const) {
+      const basin = new THREE.Shape();
+      basin
+        .moveTo(-7.5 * grow, -3.4 * grow)
+        .lineTo(7.5 * grow, -3.4 * grow)
+        .lineTo(0, 4.6 * grow)
+        .closePath();
+      const water = new THREE.ExtrudeGeometry(basin, { depth: height, bevelEnabled: false });
+      model.add(water.rotateX(-Math.PI / 2), look, [s * 11, 0, 22.6]);
+    }
+  }
+  return model;
+}
+
+/** Diamonds of glass on a metal lattice: lit from inside near the ground, sky above. */
+function glassPyramid(model: Model, width: number, height: number, rows: number, at: Triple): void {
+  const random = seeded(rows);
+  const panes: number[][] = GLASS.map(() => []);
+  const bars: number[] = [];
+  const [left, right] = [
+    new THREE.Vector3(-width / 2, 0, width / 2),
+    new THREE.Vector3(width / 2, 0, width / 2),
+  ];
+  const top = new THREE.Vector3(0, height, 0);
+  const [across, up] = [right.clone().sub(left), top.clone().sub(left)];
+  const outward = across.clone().cross(up).normalize();
+  /** `i` steps along the ground, `j` steps up. */
+  const knot = (i: number, j: number) =>
+    left
+      .clone()
+      .addScaledVector(across, i / rows)
+      .addScaledVector(up, j / rows);
+  const upright = new THREE.Vector3(0, 1, 0);
+  for (let face = 0; face < 4; face++) {
+    const turn = (face * Math.PI) / 2;
+    const push = (to: number[], ...corners: THREE.Vector3[]) => {
+      for (const corner of corners) to.push(...corner.clone().applyAxisAngle(upright, turn));
+    };
+    // A diamond: a triangle pointing down, and the one standing on it. Halves along the ground.
+    for (let j = -1; j < rows; j++) {
+      for (let i = 0; i < rows - Math.max(j, 0); i++) {
+        const shade = Math.floor(((j + 1) / rows) * 4 + random() * 2);
+        const pane = panes[Math.min(shade, GLASS.length - 1)]!;
+        if (j >= 0 && i + j + 2 <= rows)
+          push(pane, knot(i + 1, j), knot(i + 1, j + 1), knot(i, j + 1));
+        if (i + j + 2 <= rows) push(pane, knot(i, j + 1), knot(i + 1, j + 1), knot(i, j + 2));
+      }
+    }
+    const bar = (from: THREE.Vector3, to: THREE.Vector3, thick: number) => {
+      const aside = to
+        .clone()
+        .sub(from)
+        .cross(outward)
+        .setLength(thick / 2);
+      for (const end of [from, to]) end.addScaledVector(outward, 0.07);
+      const [a, b] = [from.clone().add(aside), from.clone().sub(aside)];
+      const [c, d] = [to.clone().sub(aside), to.clone().add(aside)];
+      push(bars, a, c, b, a, d, c);
+    };
+    for (let k = 0; k <= rows; k++) {
+      const thick = width / rows / (k % rows === 0 ? 7 : 11);
+      if (k < rows) bar(knot(k, 0), knot(k, rows - k), thick);
+      if (k > 0) bar(knot(k, 0), knot(0, k), thick);
+    }
+  }
+  const surface = (positions: number[]) => {
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.computeVertexNormals();
+    return geometry;
+  };
+  model.block(WHITE_STONE, [width + 1.4, 0.5, width + 1.4], [at[0], at[1] - 0.5, at[2]]);
+  panes.forEach((pane, i) => {
+    if (pane.length > 0) model.add(surface(pane), [GLASS[i]!, 'plain'], at);
+  });
+  model.add(surface(bars), LATTICE, at);
+}
+
 export interface Monument {
   /** Null: the Eiffel Tower, made on its own. */
   build: (() => Model) | null;
@@ -239,6 +393,8 @@ export interface Monument {
   /** Half the width of its avenue, near it: it narrows toward the table. */
   avenue: number;
   ground: Finish;
+  /** Street lamps of its own: to its side, and ahead of it. */
+  lamps?: readonly (readonly [across: number, ahead: number])[];
 }
 
 /** Two or three on each side of the board: whatever the seat, there is something to look at. */
@@ -248,6 +404,21 @@ export const MONUMENTS: readonly Monument[] = [
   { build: whiteBasilica, x: 66, z: -132, clear: 40, avenue: 21, ground: LAWN },
   { build: gothicCathedral, x: 142, z: -34, clear: 34, avenue: 19, ground: PAVING },
   { build: pantheon, x: 132, z: 56, scale: 0.92, clear: 32, avenue: 21, ground: PAVING },
+  {
+    build: palace,
+    x: 104,
+    z: 122,
+    scale: 0.92,
+    clear: 38,
+    avenue: 26,
+    ground: PAVING,
+    lamps: [-1, 1].flatMap((side) => [
+      [side * 13, -8],
+      [side * 20, -3],
+      [side * 20, 13],
+      [side * 8, 24],
+    ]) as [number, number][],
+  },
   { build: goldenDome, x: 30, z: 146, scale: 0.82, clear: 40, avenue: 29, ground: LAWN },
   { build: julyColumn, x: -72, z: 122, scale: 0.84, clear: 24, avenue: 13, ground: PAVING },
   { build: obelisk, x: -146, z: 22, clear: 34, avenue: 26, ground: PAVING },

@@ -38,7 +38,7 @@ export function createGardens({ surface, lights }: Paints): THREE.Object3D[] {
   const trees: Point[] = banks(1, 5.4);
   const lamps: THREE.Vector3[] = banks(3, 2.4).map(([x, z]) => new THREE.Vector3(x, 5.6, z));
 
-  for (const { x, z, clear, avenue, ground: finish } of MONUMENTS) {
+  for (const { x, z, clear, avenue, ground: finish, lamps: own = [] } of MONUMENTS) {
     const far = Math.hypot(x, z);
     // Seen from the monument: +z runs down the avenue, toward the table.
     const facing = Math.atan2(-x, -z);
@@ -82,6 +82,7 @@ export function createGardens({ surface, lights }: Paints): THREE.Object3D[] {
         put(plot.rotateX(-Math.PI / 2), LAWN, 3);
       }
     }
+    for (const [across, ahead] of own) lamps.push(vectorAt(world(across, ahead), 3.6));
     // A hedge along each side of the avenue, then trees and lamps.
     for (const side of [1, -1]) {
       const hedge = new THREE.BoxGeometry(0.9, 1.1, end - clear * 0.8);
