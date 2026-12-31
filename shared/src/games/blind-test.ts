@@ -1,9 +1,8 @@
 import { z } from 'zod';
 import { defineContract } from '../core/game.ts';
-import { CATEGORY_MAX_LENGTH, TEXT_MAX_LENGTH, TRACKS_PER_MESSAGE } from './blind-test-data.ts';
 
 const trackId = z.string().regex(/^[a-z0-9]{1,16}$/);
-const category = z.string().trim().min(1).max(CATEGORY_MAX_LENGTH);
+const playerId = z.string().min(1).max(64);
 const nothing = z.strictObject({});
 
 export const blindTestContract = defineContract({
@@ -17,6 +16,10 @@ export const blindTestContract = defineContract({
     // The television and the presenter take part without playing.
     extraSeats: 2,
     replayable: true,
+    contentUnit: 'musique',
+    // The music comes from the server: only the friends of its owner may start a game. The
+    // guests film the code on the television, without typing a password on their phone.
+    locked: 'create',
     // The game has its own podium (players or teams), shown on the television.
     ranked: false,
   },
@@ -48,39 +51,24 @@ export const blindTestContract = defineContract({
     bonus: { kind: 'boolean', label: 'Point bonus pour le titre exact', default: true },
   },
   actions: {
-    /** Setup: what this device is. A free role only: nobody is pushed out of theirs. */
-    role: { payload: z.strictObject({ role: z.enum(['presenter', 'tv', 'player']) }) },
+    /** Setup, presenter: which device is the television (null: none). */
+    tv: { payload: z.strictObject({ player: playerId.nullable() }) },
+    /** Setup: takes the place of a presenter who left the room. */
+    present: { payload: nothing },
     /** Setup, players: join a team. */
     team: { payload: z.strictObject({ team: z.number().int().min(0).max(3) }) },
     /** Setup, presenter: new random teams. */
     shuffle: { payload: nothing },
-    /** Setup, television: the list of its music files, in several messages. Never the files. */
-    tracks: {
-      payload: z.strictObject({
-        /** First message of a list: the previous list is dropped. */
-        first: z.boolean(),
-        tracks: z
-          .array(
-            z.strictObject({
-              id: trackId,
-              category,
-              work: z.string().trim().min(1).max(TEXT_MAX_LENGTH),
-              title: z.string().trim().max(TEXT_MAX_LENGTH),
-              /** Already heard this evening: only drawn again when nothing else is left. */
-              heard: z.boolean(),
-            }),
-          )
-          .max(TRACKS_PER_MESSAGE),
-      }),
-    },
     /** Setup, presenter: keeps a category in the game, or leaves it out. */
-    category: { payload: z.strictObject({ name: category, enabled: z.boolean() }) },
+    category: {
+      payload: z.strictObject({ name: z.string().min(1).max(255), enabled: z.boolean() }),
+    },
     /** Setup, presenter: draws the tracks and starts. */
     start: { payload: nothing },
 
     /** Television: whether it can play the current track. */
     sound: {
-      payload: z.strictObject({ track: trackId, status: z.enum(['ready', 'folder', 'broken']) }),
+      payload: z.strictObject({ track: trackId, status: z.enum(['ready', 'blocked', 'broken']) }),
     },
 
     /** Presenter: the music. */
@@ -102,7 +90,7 @@ export const blindTestContract = defineContract({
     /** Presenter: fixes a score by hand. */
     adjust: {
       payload: z.strictObject({
-        side: z.string().min(1).max(64),
+        side: playerId,
         delta: z.union([z.literal(1), z.literal(-1)]),
       }),
     },
@@ -116,7 +104,7 @@ export const blindTestContract = defineContract({
     'NOT_A_PLAYER',
     'NO_TEAMS',
     'NO_TRACKS',
-    'TOO_MANY_TRACKS',
+    'UNKNOWN_DEVICE',
     'TEAMS_EMPTY',
     'TELEVISION_NOT_READY',
     'NOT_NOW',
@@ -146,12 +134,15 @@ export interface Side {
 
 export interface Answer {
   work: string;
-  /** '' when the file name gave none. */
+  /** '' when the name of the file gave none. */
   title: string;
 }
 
-/** `loading`: the television has not answered yet; `folder`: it lost its music (page reloaded). */
-export type SoundStatus = 'loading' | 'ready' | 'folder' | 'broken';
+/**
+ * `loading`: the television has not answered yet; `blocked`: its browser wants a click before
+ * making any sound (page reloaded); `broken`: it cannot play this file.
+ */
+export type SoundStatus = 'loading' | 'ready' | 'blocked' | 'broken';
 
 /** The music, as decided by the server; times are server times (ms). */
 export interface Music {
@@ -168,7 +159,7 @@ interface Common {
   role: BlindTestRole;
   /** False while its holder is away; null: nobody has the role. */
   presenter: { name: string; connected: boolean } | null;
-  tv: { connected: boolean } | null;
+  tv: { id: string; name: string; connected: boolean } | null;
   sides: Side[];
 }
 
@@ -176,14 +167,14 @@ interface Round extends Common {
   /** 1-based. */
   round: number;
   total: number;
-  category: string;
   sound: SoundStatus;
   music: Music;
   /** Sides that answered wrong on this track. */
   locked: string[];
   bonus: boolean;
-  /** Television only: the track to play. */
-  track: string | null;
+  /** Television only: the file to play, and the one to download in advance. */
+  track: { id: string; startMs: number } | null;
+  next: string | null;
   /** Presenter only, until the reveal. */
   answer: Answer | null;
 }
@@ -201,6 +192,9 @@ export type BlindTestView =
       teams: number;
       /** Tracks asked for in the settings; fewer are played when the list is shorter. */
       wanted: number;
+      /** Presenter only: the devices that can be the television. */
+      devices: Member[];
+      /** Presenter only: a category is a hint, nobody else ever sees them. */
       categories: { name: string; count: number; fresh: number; enabled: boolean }[];
     })
   | (Round & { phase: 'ready' })

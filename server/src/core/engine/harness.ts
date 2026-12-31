@@ -31,7 +31,7 @@ interface HarnessOptions<C extends GameContract> {
   seed?: number;
   /** Delay after which a disconnected player is no longer awaited (60 s like the core). */
   graceMs?: number;
-  /** Content items of the game (games declaring `content: true`). */
+  /** Content items of the game (games declaring `content`). */
   content?: readonly ContentRef[];
   /** Data file of the game (games declaring `data`). */
   data?: unknown;
@@ -80,6 +80,7 @@ export function createHarness<C extends GameContract, S, V extends { phase: Phas
   const discarded: string[] = [];
   const random = seededRandom(options.seed ?? 1);
   const contentAccess: ContentAccess = {
+    list: () => (options.content ?? []).map((item) => ({ ...item, played: played.has(item.id) })),
     remaining: () => (options.content ?? []).filter((item) => !played.has(item.id)).length,
     pick: () => {
       const left = (options.content ?? []).filter((item) => !played.has(item.id));

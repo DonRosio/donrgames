@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { BlindTestView, SoundStatus } from '@mini-jeux/shared/games/blind-test';
 import { ANSWER_MS } from '@mini-jeux/shared/games/blind-test-data';
-import { resumeAudio } from '../../core/media/audio.ts';
+import { useAudible } from './audible.ts';
 import type { RoundProps } from './common.tsx';
-import { useSecondsLeft } from './common.tsx';
+import { FullScreen, SoundButton, useSecondsLeft } from './common.tsx';
 import { cueOf } from './cues.ts';
-import { FolderButton } from './FolderButton.tsx';
-import { markHeard, useTracks } from './library.ts';
+import { keepOnly, trackFile } from './downloads.ts';
 import { sideStyle } from './look.ts';
 import { music } from './music.ts';
 import { Record } from './Record.tsx';
@@ -15,35 +14,42 @@ import styles from './blind-test.module.css';
 
 const RETRY_MS = 1_500;
 
-/** Loads the current track, tells the server, and plays what it decides. */
-function useMusic({ view, act, serverNow }: RoundProps) {
-  const tracks = useTracks();
-  const { track, sound } = view;
-  const local = track === null ? undefined : tracks.get(track);
-  const [loaded, setLoaded] = useState<{ file: File; ok: boolean } | null>(null);
-  const [blocked, setBlocked] = useState(false);
+/** Downloads and loads the current track, tells the server, and plays what it decides. */
+function useMusic({ view, act, serverNow, fetchMedia }: RoundProps) {
+  const { sound, next } = view;
+  const track = view.track?.id ?? null;
+  const startMs = view.track?.startMs ?? 0;
+  const [loaded, setLoaded] = useState<{ track: string; ok: boolean } | null>(null);
+  const audible = useAudible();
   const [attempt, setAttempt] = useState(0);
 
-  const status: Exclude<SoundStatus, 'loading'> | null = !local
-    ? tracks.size === 0
-      ? 'folder'
-      : 'broken'
-    : loaded?.file === local.file
-      ? loaded.ok
-        ? 'ready'
-        : 'broken'
-      : null;
-
   useEffect(() => {
-    if (!local) return;
+    if (track === null) return;
     let current = true;
-    void music.load(local).then((ok) => {
-      if (current) setLoaded({ file: local.file, ok });
+    void trackFile(track, fetchMedia).then(async (file) => {
+      if (!current) return;
+      const ok = file !== null && (await music.load(file, startMs));
+      if (!current) return;
+      setLoaded({ track, ok });
+      // The next one afterwards: this one comes first on a slow connection.
+      keepOnly([track, next]);
+      if (next !== null) void trackFile(next, fetchMedia);
     });
     return () => {
       current = false;
     };
-  }, [local]);
+  }, [track, startMs, next, fetchMedia]);
+
+  const status: Exclude<SoundStatus, 'loading'> | null =
+    track === null || loaded?.track !== track
+      ? null
+      : !loaded.ok
+        ? 'broken'
+        : audible === null
+          ? null
+          : audible
+            ? 'ready'
+            : 'blocked';
 
   // The server forgets it when this page loses its connection: it is told again.
   useEffect(() => {
@@ -58,25 +64,18 @@ function useMusic({ view, act, serverNow }: RoundProps) {
   const { status: wanted, positionMs, since } = view.music;
   useEffect(() => {
     if (status !== 'ready') return;
-    if (wanted !== 'running') {
-      music.hold();
-      return;
-    }
-    if (track !== null) markHeard(track);
-    void music
-      .play(positionMs + Math.max(0, serverNow() - since))
-      .then((playing) => setBlocked(!playing));
-  }, [status, track, wanted, positionMs, since, serverNow, attempt]);
+    if (wanted === 'running') void music.play(positionMs + Math.max(0, serverNow() - since));
+    else music.hold();
+  }, [status, track, wanted, positionMs, since, serverNow]);
 
-  useEffect(() => () => music.stop(), []);
-
-  return {
-    status,
-    blocked,
-    unblock: () => {
-      void resumeAudio().then(() => setAttempt((count) => count + 1));
+  useEffect(
+    () => () => {
+      music.stop();
+      keepOnly([]);
     },
-  };
+    [],
+  );
+  return status;
 }
 
 /** The sounds of the show follow the changes of view. */
@@ -103,7 +102,7 @@ function useLeaveWarning(): void {
 /** The television: the record, what is going on in large letters, and the scores. */
 export function TvScreen(props: RoundProps) {
   const { view } = props;
-  const { status, blocked, unblock } = useMusic(props);
+  const status = useMusic(props);
   useCues(view);
   useLeaveWarning();
 
@@ -125,7 +124,7 @@ export function TvScreen(props: RoundProps) {
         {view.presenter && !view.presenter.connected && (
           <span className={styles.problem}>{view.presenter.name} est déconnecté du salon.</span>
         )}
-        {document.fullscreenEnabled && <FullScreen />}
+        <FullScreen />
       </header>
 
       <div className={styles.show}>
@@ -139,18 +138,7 @@ export function TvScreen(props: RoundProps) {
           )}
         </Record>
         <div className={styles.words} key={`${view.round}:${view.phase}`} role="status">
-          {blocked ? (
-            <button type="button" className={`btn btn-primary ${styles.big}`} onClick={unblock}>
-              Activer le son
-            </button>
-          ) : status === 'folder' ? (
-            <>
-              <strong>Il faut choisir de nouveau le dossier</strong>
-              <FolderButton primary />
-            </>
-          ) : (
-            <Words view={view} toAnswer={toAnswer} />
-          )}
+          {status === 'blocked' ? <SoundButton /> : <Words view={view} toAnswer={toAnswer} />}
         </div>
       </div>
 
@@ -182,14 +170,13 @@ function Words({ view, toAnswer }: { view: RoundProps['view']; toAnswer: number 
     case 'ready':
       return (
         <>
-          <strong className={styles.shout}>{view.category}</strong>
-          <span>Préparez vos buzzers.</span>
+          <strong className={styles.shout}>Prêts ?</strong>
+          <span>La musique arrive.</span>
         </>
       );
     case 'playing':
       return (
         <>
-          <span className={styles.chip}>{view.category}</span>
           <strong className={styles.shout}>
             {view.music.status === 'paused' ? 'Pause' : 'Buzzez !'}
           </strong>
@@ -215,7 +202,6 @@ function Words({ view, toAnswer }: { view: RoundProps['view']; toAnswer: number 
       const side = view.sides.find((candidate) => candidate.id === found?.side);
       return (
         <>
-          <span className={styles.chip}>{view.category}</span>
           <strong className={styles.work}>{answer.work}</strong>
           {answer.title && <span className={styles.title}>{answer.title}</span>}
           {found && side ? (
@@ -229,23 +215,4 @@ function Words({ view, toAnswer }: { view: RoundProps['view']; toAnswer: number 
       );
     }
   }
-}
-
-function FullScreen() {
-  const [full, setFull] = useState(() => document.fullscreenElement !== null);
-  useEffect(() => {
-    const update = () => setFull(document.fullscreenElement !== null);
-    document.addEventListener('fullscreenchange', update);
-    return () => document.removeEventListener('fullscreenchange', update);
-  }, []);
-  if (full) return null;
-  return (
-    <button
-      type="button"
-      className="btn btn-small"
-      onClick={() => void document.documentElement.requestFullscreen().catch(() => {})}
-    >
-      Plein écran
-    </button>
-  );
 }

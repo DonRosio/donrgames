@@ -26,7 +26,7 @@ interface PendingUpload {
 }
 
 /**
- * Private files: recordings and pictures sent by the players (kept in RAM) and content files (videos).
+ * Private files: recordings and pictures sent by the players (kept in RAM) and content files (videos, music).
  * Everything requires the session token, and the running game decides who may read what, when.
  */
 export function registerMediaRoutes(
@@ -108,7 +108,7 @@ export function registerMediaRoutes(
     const item = rooms.readableContent(session, gameId, contentId);
     if (!item) throw new DomainError('NOT_FOUND');
     return reply
-      .header('Content-Type', 'video/mp4')
+      .header('Content-Type', item.mime)
       .header('Content-Length', item.size)
       .send(createReadStream(item.file));
   });

@@ -19,7 +19,16 @@ beforeEach(async () => {
   writeFileSync(videoFile, data);
   const library: ContentLibrary = {
     gameId: 'dubbing',
-    items: [{ id: 'clip', title: 'Clip', durationMs: 5_000, file: videoFile, size: data.length }],
+    items: [
+      {
+        id: 'clip',
+        title: 'Clip',
+        durationMs: 5_000,
+        file: videoFile,
+        size: data.length,
+        mime: 'video/mp4',
+      },
+    ],
     problems: [],
   };
   server = await startServer({ games: [dubbingGame], content: new Map([['dubbing', library]]) });

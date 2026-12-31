@@ -67,7 +67,9 @@ export function registerRoomRoutes(
       wrongCodes.recordFailure(key);
       throw new DomainError('ROOM_NOT_FOUND');
     }
-    checkPassword(key, target.selectedGame, body.password);
+    if (locks.guardsJoining(target.selectedGame)) {
+      checkPassword(key, target.selectedGame, body.password);
+    }
     const { room, token } = rooms.joinRoom({
       code,
       nickname: body.nickname,

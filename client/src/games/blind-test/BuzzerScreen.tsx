@@ -77,7 +77,7 @@ export function BuzzerScreen({ view, me, act }: RoundProps) {
   function labels(): [string, string] {
     switch (state) {
       case 'open':
-        return ['BUZZ', view.category];
+        return ['BUZZ', 'Appuie dès que tu as trouvé.'];
       case 'mine':
         return [
           seconds === null || seconds > 0 ? 'À toi !' : 'Vite !',

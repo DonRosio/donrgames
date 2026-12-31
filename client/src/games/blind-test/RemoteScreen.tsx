@@ -41,8 +41,8 @@ export function RemoteScreen({ view, act }: RoundProps) {
     ? 'La télé a quitté la partie.'
     : !view.tv.connected
       ? 'La télé est déconnectée.'
-      : view.sound === 'folder'
-        ? 'La télé a perdu ses musiques : choisis de nouveau le dossier dessus.'
+      : view.sound === 'blocked'
+        ? 'Le son de la télé est bloqué : clique sur « Activer le son » sur son écran.'
         : view.sound === 'broken'
           ? 'La télé ne peut pas lire ce fichier.'
           : null;
@@ -53,7 +53,6 @@ export function RemoteScreen({ view, act }: RoundProps) {
         <span>
           Morceau {view.round} sur {view.total}
         </span>
-        <span className={styles.chip}>{view.category}</span>
       </header>
 
       <section className={styles.answer} aria-label="Réponse">

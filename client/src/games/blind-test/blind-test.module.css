@@ -67,15 +67,6 @@
   white-space: nowrap;
 }
 
-.chip {
-  align-self: flex-start;
-  padding: 0.15em 0.7em;
-  border: 2px solid rgb(255 214 150 / 60%);
-  border-radius: 0.45em;
-  color: #ffdf9e;
-  font-weight: 700;
-}
-
 /* ------------------------------------------------------------------ lobby */
 
 .lobby {
@@ -110,26 +101,6 @@
   gap: 8px;
   margin: 0;
   padding-left: 1.3em;
-}
-
-.guide summary {
-  color: var(--accent-strong);
-  font-weight: 700;
-  cursor: pointer;
-}
-
-.guide details p {
-  margin-top: 8px;
-}
-
-.guide pre {
-  margin: 8px 0 0;
-  overflow-x: auto;
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: rgb(0 0 0 / 35%);
-  font-family: var(--font-mono);
-  font-size: 0.85rem;
 }
 
 /* On the television, the code to film stays in sight however many players there are. */
@@ -217,12 +188,6 @@
   overflow-wrap: anywhere;
 }
 
-.roleButtons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
 .toggles {
   display: flex;
   flex-wrap: wrap;
@@ -237,15 +202,18 @@
   background: transparent;
   color: var(--dim);
   font: inherit;
-  text-decoration: line-through;
   cursor: pointer;
+}
+
+/* Left out, not only « not chosen » like the other screens than the television. */
+.categoryToggles button[aria-pressed='false'] {
+  text-decoration: line-through;
 }
 
 .toggles button[aria-pressed='true'] {
   border-color: #ffd46a;
   background: #ffd46a;
   color: #2a1a05;
-  text-decoration: none;
 }
 
 .sides {
@@ -295,40 +263,10 @@
   font-size: clamp(1.1rem, 1.9vw, 2.1rem);
 }
 
-.tvMusic {
+.tvReady {
   display: grid;
   justify-items: center;
-  gap: 18px;
-}
-
-.categories {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 14px 34px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: clamp(1.1rem, 1.7vw, 1.9rem);
-}
-
-.categories li {
-  display: grid;
-}
-
-.categories span {
-  color: var(--dim);
-}
-
-.categories [data-off] {
-  opacity: 0.45;
-  text-decoration: line-through;
-}
-
-.folder {
-  display: grid;
-  justify-items: center;
-  gap: 8px;
+  gap: 14px;
 }
 
 .tvSetup .sides {
@@ -338,10 +276,6 @@
 
 .tvSetup .sides li {
   justify-content: center;
-}
-
-.leaveRole {
-  opacity: 0.75;
 }
 
 /* ------------------------------------------------------------------ buzzer */

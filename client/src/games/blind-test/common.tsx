@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { BlindTestContract, BlindTestView, Side } from '@mini-jeux/shared/games/blind-test';
 import type { ActResult, GameScreenProps } from '../../core/game-host/client-game.ts';
+import { resumeAudio } from '../../core/media/audio.ts';
 import { useServerNow } from '../../core/session/context.ts';
 import { sideStyle } from './look.ts';
 import styles from './blind-test.module.css';
@@ -58,5 +59,38 @@ export function SideTag({ side, children }: { side: Side; children?: ReactNode }
     <span className={styles.tag} style={sideStyle(side)}>
       {children ?? side.name}
     </span>
+  );
+}
+
+/** For the television, on a computer: a phone or an iPad may not have it. */
+export function FullScreen() {
+  const [full, setFull] = useState(() => document.fullscreenElement !== null);
+  useEffect(() => {
+    const update = () => setFull(document.fullscreenElement !== null);
+    document.addEventListener('fullscreenchange', update);
+    return () => document.removeEventListener('fullscreenchange', update);
+  }, []);
+  if (full || !document.fullscreenEnabled) return null;
+  return (
+    <button
+      type="button"
+      className="btn btn-small"
+      onClick={() => void document.documentElement.requestFullscreen().catch(() => {})}
+    >
+      Plein écran
+    </button>
+  );
+}
+
+/** For the television: this click is what its browser waits for. */
+export function SoundButton() {
+  return (
+    <button
+      type="button"
+      className={`btn btn-primary ${styles.big}`}
+      onClick={() => void resumeAudio().catch(() => {})}
+    >
+      Activer le son
+    </button>
   );
 }

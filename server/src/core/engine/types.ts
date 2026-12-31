@@ -38,8 +38,10 @@ export interface ContentRef {
   durationMs: number;
 }
 
-/** Content of a non-replayable game, with the room's "already played" tracking. */
+/** Content of a game, with the room's "already played" tracking. */
 export interface ContentAccess {
+  /** Every item, for the games that make their own choice. */
+  list(): readonly (ContentRef & { played: boolean })[];
   /** Items not played yet in this room. */
   remaining(): number;
   /** Random item never played in the room, preferring those no participant has seen. */
@@ -78,7 +80,7 @@ export interface GameContext<C extends GameContract> {
   reject(code: GameErrorOf<C>): never;
   /** Ends the game: the core ranks the scores, shows the final ranking, then goes back to the lobby. */
   end(scores: readonly ScoreEntry[]): void;
-  /** Games declaring `content: true` only. */
+  /** Games declaring `content` only. */
   readonly content: ContentAccess;
   /** Games declaring `data` only: their data file, or null when there is none (or a broken one). */
   readonly data: unknown;
@@ -152,10 +154,10 @@ export interface GameDefinition<
   onSkip?(state: S, ctx: GameContext<C>): void;
   onPlayerChange?(state: S, ctx: GameContext<C>, change: PlayerChange): void;
   /**
-   * The game uses the content library of content/<id>/ (non-replayable games): video clips
-   * (`true`) or lines of text such as questions (`'text'`, nothing to download).
+   * The game uses the content library of content/<id>/: video clips (`true`), lines of text
+   * such as questions (`'text'`, nothing to download), or music files (`'audio'`).
    */
-  content?: true | 'text';
+  content?: true | 'text' | 'audio';
   /** Optional JSON file of content/<id>/, checked at startup and handed over as `ctx.data`. */
   data?: DataFile;
   /**

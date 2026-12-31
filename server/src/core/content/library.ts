@@ -1,17 +1,21 @@
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { probeMp4 } from './mp4.ts';
 
-/** A content item: a video clip, or a line of text (a question). */
+/** A content item: a video clip, a line of text (a question), or a music file. */
 export interface ContentItem {
   /** Stable id derived from the file name: it is what devices remember as "already seen". */
   id: string;
+  /** For a music file: its path in the folder, without the extension. */
   title: string;
-  /** 0 for a text item. */
+  /** 0 for a text item or a music file (its length is not read). */
   durationMs: number;
   /** Absolute path, never sent to clients; '' for a text item (nothing to download). */
   file: string;
   size: number;
+  /** Type of the file; '' for a text item. */
+  mime: string;
 }
 
 export interface ContentLibrary {
@@ -37,13 +41,28 @@ export function contentIdOf(fileName: string): string {
     .slice(0, 64);
 }
 
-export type ContentKind = 'video' | 'text';
+export type ContentKind = 'video' | 'text' | 'audio';
+
+const AUDIO_TYPES: Readonly<Record<string, string>> = {
+  '.mp3': 'audio/mpeg',
+  '.m4a': 'audio/mp4',
+  '.aac': 'audio/aac',
+  '.ogg': 'audio/ogg',
+  '.oga': 'audio/ogg',
+  '.opus': 'audio/ogg',
+  '.flac': 'audio/flac',
+  '.wav': 'audio/wav',
+  '.webm': 'audio/webm',
+};
+/** Larger files would take too long to download, and too much memory in the browser. */
+export const MAX_AUDIO_BYTES = 50 * 1024 * 1024;
 
 export const MAX_TEXT_LENGTH = 160;
 
 /**
  * Reads `<contentDir>/<gameId>/selection.txt`: one "file | title" line per video, or, for a
- * game of text content, one line of text per item (its title and the source of its id).
+ * game of text content, one line of text per item (its title and the source of its id). For a
+ * game of music, every audio file of the folder and its subfolders, without any list.
  * Invalid lines are reported and skipped; a missing folder simply means no content.
  */
 export function loadContentLibrary(
@@ -52,6 +71,7 @@ export function loadContentLibrary(
   kind: ContentKind = 'video',
 ): ContentLibrary {
   const folder = path.join(contentDir, gameId);
+  if (kind === 'audio') return loadAudioFolder(folder, gameId);
   const selection = path.join(folder, 'selection.txt');
   const library: ContentLibrary = { gameId, items: [], problems: [] };
   if (!existsSync(selection)) {
@@ -71,7 +91,7 @@ export function loadContentLibrary(
       const id = contentIdOf(line);
       if (id === '' || ids.has(id)) return problem(`texte en double ou sans lettre « ${line} »`);
       ids.add(id);
-      library.items.push({ id, title: line, durationMs: 0, file: '', size: 0 });
+      library.items.push({ id, title: line, durationMs: 0, file: '', size: 0, mime: '' });
       return;
     }
 
@@ -100,7 +120,48 @@ export function loadContentLibrary(
       return problem(`« ${fileName} » dure ${(info.durationMs / 1000).toFixed(1)} s (1 à 30 s acceptées)`);
     }
     ids.add(id);
-    library.items.push({ id, title, durationMs: info.durationMs, file, size: statSync(file).size });
+    library.items.push({
+      id,
+      title,
+      durationMs: info.durationMs,
+      file,
+      size: statSync(file).size,
+      mime: 'video/mp4',
+    });
   });
+  return library;
+}
+
+/** The names say what each file is: the game reads them (`<folder>/<file name>`). */
+function loadAudioFolder(folder: string, gameId: string): ContentLibrary {
+  const library: ContentLibrary = { gameId, items: [], problems: [] };
+  if (!existsSync(folder)) {
+    library.problems.push(`${path.relative(process.cwd(), folder)} introuvable`);
+    return library;
+  }
+  // Links are not files here: nothing outside the folder can be served.
+  for (const entry of readdirSync(folder, { recursive: true, withFileTypes: true })) {
+    const mime = AUDIO_TYPES[path.extname(entry.name).toLowerCase()];
+    // Hidden files too: macOS writes "._Song.mp3" next to the real one.
+    if (!entry.isFile() || mime === undefined || entry.name.startsWith('.')) continue;
+    const file = path.join(entry.parentPath, entry.name);
+    const name = path.relative(folder, file).split(path.sep).join('/').normalize('NFC');
+    const { size } = statSync(file);
+    if (size === 0 || size > MAX_AUDIO_BYTES) {
+      const limit = MAX_AUDIO_BYTES / 1024 / 1024;
+      library.problems.push(`« ${name} » : fichier vide ou trop lourd (${limit} Mo max)`);
+      continue;
+    }
+    library.items.push({
+      // The devices see this id: it must not give the answer away.
+      id: createHash('sha256').update(name).digest('hex').slice(0, 16),
+      title: name.slice(0, -path.extname(name).length),
+      durationMs: 0,
+      file,
+      size,
+      mime,
+    });
+  }
+  library.items.sort((a, b) => a.title.localeCompare(b.title));
   return library;
 }

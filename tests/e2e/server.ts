@@ -4,6 +4,7 @@ import { buildApp } from '../../server/src/app.ts';
 import { loadConfig } from '../../server/src/config.ts';
 import { loadContentLibrary } from '../../server/src/core/content/library.ts';
 import { E2E_GAME_PASSWORD, E2E_ORIGIN, E2E_PORT } from './env.ts';
+import { musicFolder } from './music.ts';
 
 const config = loadConfig({
   NODE_ENV: 'production',
@@ -12,7 +13,7 @@ const config = loadConfig({
   PUBLIC_ORIGIN: E2E_ORIGIN,
   CONTENT_DIR: process.env.CONTENT_DIR,
   LOG_LEVEL: 'warn',
-  GAME_PASSWORDS: `donropokys=${E2E_GAME_PASSWORD}`,
+  GAME_PASSWORDS: `donropokys=${E2E_GAME_PASSWORD},blind-test=${E2E_GAME_PASSWORD}`,
 });
 
 const library = loadContentLibrary(config.contentDir, 'dubbing');
@@ -28,6 +29,7 @@ const { app } = await buildApp({
   config,
   content: new Map([
     ['dubbing', { gameId: 'dubbing', items: [clip], problems: [] }],
+    ['blind-test', loadContentLibrary(musicFolder(), 'blind-test', 'audio')],
     // Questions of Incognito: fixed here too.
     [
       'incognito',
@@ -39,6 +41,7 @@ const { app } = await buildApp({
           durationMs: 0,
           file: '',
           size: 0,
+          mime: '',
         })),
         problems: [],
       },
@@ -54,6 +57,7 @@ const { app } = await buildApp({
           durationMs: 0,
           file: '',
           size: 0,
+          mime: '',
         })),
         problems: [],
       },

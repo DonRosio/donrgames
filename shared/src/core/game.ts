@@ -13,7 +13,10 @@ export interface GameMeta {
   playerCounts?: readonly number[];
   /** Singular name of one content item, in French (default: 'vidéo'; e.g. 'question'). */
   contentUnit?: string;
-  /** false: the game consumes its content ("à usage unique" badge, played content tracking). */
+  /**
+   * false: the game consumes its content ("à usage unique" badge, never proposed again in the
+   * room). A replayable game may have content too: it can always be launched again.
+   */
   replayable: boolean;
   /** Badge of a non-replayable game, instead of "à usage unique" (e.g. '3 parties par salon'). */
   usageLabel?: string;
@@ -24,9 +27,10 @@ export interface GameMeta {
   ranked?: false;
   /**
    * true: creating or joining a room of this game takes a password (GAME_PASSWORDS on the
-   * server). Without a password configured, the game is not offered at all.
+   * server). 'create': only creating one does, the code of the room is enough for the guests.
+   * Without a password configured, the game is not offered at all.
    */
-  locked?: true;
+  locked?: true | 'create';
   /**
    * People or devices counted in `minPlayers` and `maxPlayers` who do not play (a presenter, a
    * television): the rooms of this game have that many more seats than the others.

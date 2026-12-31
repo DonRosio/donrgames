@@ -11,7 +11,6 @@ import type {
 import {
   ANSWER_MS,
   FULL_POINTS,
-  MAX_TRACKS,
   TEAM_NAMES,
   WORK_POINTS,
 } from '@mini-jeux/shared/games/blind-test-data';
@@ -20,6 +19,7 @@ import { defineGame } from '../../core/engine/types.ts';
 import type { GameContext, ViewContext } from '../../core/engine/types.ts';
 import { drawDeck } from './deck.ts';
 import type { Track } from './deck.ts';
+import { readTrack } from './tracks.ts';
 
 export interface BlindTestState {
   /** 0: everyone for themselves. */
@@ -38,6 +38,7 @@ export interface BlindTestState {
   contestants: string[];
   scores: Map<string, number>;
 
+  /** The music of the server. */
   tracks: Track[];
   /** Categories left out by the presenter. */
   off: Set<string>;
@@ -93,6 +94,14 @@ function dealTeams(state: BlindTestState, ctx: Ctx, random: boolean): void {
   const players = candidates(state, ctx.players);
   const order = random ? ctx.random.shuffle(players) : players;
   order.forEach((player, index) => state.team.set(player, index % state.teams));
+}
+
+/** After a change of roles: new teams, or a place for whoever has none once they are chosen. */
+function placePlayers(state: BlindTestState, ctx: Ctx): void {
+  if (!state.teamsChosen) return dealTeams(state, ctx, false);
+  for (const player of candidates(state, ctx.players)) {
+    if (!state.team.has(player)) state.team.set(player, 0);
+  }
 }
 
 /** The players or teams, in a fixed order. Before the start, the empty teams are there too. */
@@ -164,6 +173,10 @@ function setTrack(state: BlindTestState, cursor: number): void {
   state.found = null;
 }
 
+/** The track after the current one: the television downloads it in advance. */
+const following = (state: BlindTestState): string | null =>
+  state.deck[state.cursor + 1]?.id ?? null;
+
 const playable = (state: BlindTestState) =>
   state.tracks.filter((track) => !state.off.has(track.category));
 
@@ -184,6 +197,7 @@ function start(state: BlindTestState, ctx: Ctx): void {
 
 function play(state: BlindTestState, ctx: Ctx): void {
   if (state.sound !== 'ready') ctx.reject('TELEVISION_NOT_READY');
+  ctx.content.markPlayed(state.deck[state.cursor]!.id);
   ctx.goto('playing');
   run(state, ctx, state.listenMs);
 }
@@ -250,7 +264,7 @@ function sound(
   state: BlindTestState,
   ctx: Ctx,
   from: string,
-  { track, status }: { track: string; status: 'ready' | 'folder' | 'broken' },
+  { track, status }: { track: string; status: Exclude<SoundStatus, 'loading'> },
 ): void {
   televisionOnly(state, ctx, from);
   // Late news about an earlier track.
@@ -261,20 +275,24 @@ function sound(
 
 export const blindTestGame = defineGame<BlindTestContract, BlindTestState, BlindTestView>({
   contract: blindTestContract,
+  content: 'audio',
   setup(ctx, { players, host, settings }) {
     const state: BlindTestState = {
       teams: Number(settings.teams),
       wanted: settings.tracks,
       listenMs: Number(settings.listen) * 1000,
       bonus: settings.bonus,
-      // Whoever launches the game presents it, unless they say otherwise.
+      // Whoever launches the game presents it.
       presenter: players.includes(host) ? host : null,
       tv: null,
       team: new Map(),
       teamsChosen: false,
       contestants: [],
       scores: new Map(),
-      tracks: [],
+      tracks: ctx.content.list().flatMap(({ id, title, played }) => {
+        const info = readTrack(title);
+        return info ? [{ id, ...info, heard: played }] : [];
+      }),
       off: new Set(),
       deck: [],
       cursor: 0,
@@ -293,22 +311,22 @@ export const blindTestGame = defineGame<BlindTestContract, BlindTestState, Blind
   initialPhase: 'setup',
   phases: {
     setup: {
-      actions: ['role', 'team', 'shuffle', 'tracks', 'category', 'start'],
+      actions: ['tv', 'present', 'team', 'shuffle', 'category', 'start'],
       next: ['ready'],
       on: {
-        role(state, ctx, from, { role }) {
-          const holder = role === 'presenter' ? state.presenter : role === 'tv' ? state.tv : null;
-          if (holder !== null && holder !== from) ctx.reject('ROLE_TAKEN');
-          if (roleOf(state, from) === role) return;
-          if (state.presenter === from) state.presenter = null;
-          if (state.tv === from) {
-            state.tv = null;
-            state.tracks = [];
+        tv(state, ctx, from, { player }) {
+          presenterOnly(state, ctx, from);
+          if (player === from || (player !== null && !ctx.players.get(player)?.present)) {
+            ctx.reject('UNKNOWN_DEVICE');
           }
-          if (role === 'presenter') state.presenter = from;
-          if (role === 'tv') state.tv = from;
-          if (!state.teamsChosen) dealTeams(state, ctx, false);
-          else if (!state.team.has(from)) state.team.set(from, 0);
+          state.tv = player;
+          placePlayers(state, ctx);
+        },
+        present(state, ctx, from) {
+          if (state.presenter !== null) ctx.reject('ROLE_TAKEN');
+          state.presenter = from;
+          if (state.tv === from) state.tv = null;
+          placePlayers(state, ctx);
         },
         team(state, ctx, from, { team }) {
           if (roleOf(state, from) !== 'player') ctx.reject('NOT_A_PLAYER');
@@ -321,13 +339,6 @@ export const blindTestGame = defineGame<BlindTestContract, BlindTestState, Blind
           if (state.teams === 0) ctx.reject('NO_TEAMS');
           dealTeams(state, ctx, true);
           state.teamsChosen = true;
-        },
-        tracks(state, ctx, from, { first, tracks }) {
-          televisionOnly(state, ctx, from);
-          const known = new Map(first ? [] : state.tracks.map((track) => [track.id, track]));
-          for (const track of tracks) known.set(track.id, track);
-          if (known.size > MAX_TRACKS) ctx.reject('TOO_MANY_TRACKS');
-          state.tracks = [...known.values()];
         },
         category(state, ctx, from, { name, enabled }) {
           presenterOnly(state, ctx, from);
@@ -467,14 +478,16 @@ export const blindTestGame = defineGame<BlindTestContract, BlindTestState, Blind
   view(state, viewer, ctx): BlindTestView {
     const role = roleOf(state, viewer);
     const presenter = state.presenter === null ? undefined : ctx.players.get(state.presenter);
+    const tv = state.tv === null ? undefined : ctx.players.get(state.tv);
     const common = {
       role,
       presenter: presenter ? { name: presenter.nickname, connected: presenter.connected } : null,
-      tv: state.tv === null ? null : { connected: ctx.players.get(state.tv)?.connected ?? false },
+      tv: tv ? { id: tv.id, name: tv.nickname, connected: tv.connected } : null,
       sides: sidesOf(state, ctx.players, ctx.phase !== 'setup'),
     };
 
     if (ctx.phase === 'setup') {
+      const presents = role === 'presenter';
       const categories = new Map<string, { count: number; fresh: number }>();
       for (const track of state.tracks) {
         const entry = categories.get(track.category) ?? { count: 0, fresh: 0 };
@@ -487,11 +500,19 @@ export const blindTestGame = defineGame<BlindTestContract, BlindTestState, Blind
         ...common,
         teams: state.teams,
         wanted: state.wanted,
-        categories: [...categories].map(([name, counts]) => ({
-          name,
-          ...counts,
-          enabled: !state.off.has(name),
-        })),
+        devices: !presents
+          ? []
+          : ctx.players
+              .all()
+              .filter((player) => player.present && player.id !== state.presenter)
+              .map(({ id, nickname }) => ({ id, nickname })),
+        categories: !presents
+          ? []
+          : [...categories].map(([name, counts]) => ({
+              name,
+              ...counts,
+              enabled: !state.off.has(name),
+            })),
       };
     }
 
@@ -511,12 +532,12 @@ export const blindTestGame = defineGame<BlindTestContract, BlindTestState, Blind
       ...common,
       round: state.round,
       total: state.total,
-      category: track.category,
       sound: state.sound,
       music: state.music,
       locked: [...state.locked],
       bonus: state.bonus,
-      track: role === 'tv' ? track.id : null,
+      track: role === 'tv' ? { id: track.id, startMs: track.startMs } : null,
+      next: role === 'tv' && state.round < state.total ? following(state) : null,
       answer: role === 'presenter' ? answer : null,
     };
     const member = (id: string) => ({ id, nickname: ctx.players.get(id)?.nickname ?? '?' });
@@ -533,6 +554,11 @@ export const blindTestGame = defineGame<BlindTestContract, BlindTestState, Blind
       return { phase: 'buzzed', ...round, by: member(player), side, answerBy };
     }
     return { phase: ctx.phase, ...round };
+  },
+  /** The music only goes to the television, one track after the other. */
+  canRead(state, viewer, ref) {
+    if (ref.kind !== 'content' || viewer !== state.tv || state.round === 0) return false;
+    return ref.id === state.deck[state.cursor]?.id || ref.id === following(state);
   },
   onSkip(state, ctx) {
     switch (ctx.phase) {
@@ -558,7 +584,6 @@ export const blindTestGame = defineGame<BlindTestContract, BlindTestState, Blind
       hold(state, ctx);
       if (kind === 'left') {
         state.tv = null;
-        if (ctx.phase === 'setup') state.tracks = [];
       }
     }
     if (playerId === state.presenter && kind === 'left') {
@@ -568,7 +593,7 @@ export const blindTestGame = defineGame<BlindTestContract, BlindTestState, Blind
     }
     if (kind !== 'left' && kind !== 'unawaited') return;
     if (ctx.phase === 'setup') {
-      if (!state.teamsChosen) dealTeams(state, ctx, false);
+      placePlayers(state, ctx);
     } else if (ctx.phase === 'playing' && everyoneLocked(state, ctx)) {
       hold(state, ctx);
       ctx.goto('reveal');

@@ -14,7 +14,9 @@ const UNAVAILABLE: Record<string, (info: GameInfo) => string> = {
   WRONG_PLAYER_COUNT: (info) =>
     `Ce jeu se joue à exactement ${playerCountLabel(info.meta)} connectés.`,
   NO_CONTENT_LEFT: (info) =>
-    `Toutes les ${info.meta.contentUnit ?? 'vidéo'}s ont déjà été jouées dans ce salon. Ajoute-en dans selection.txt et redémarre le serveur.`,
+    info.meta.replayable
+      ? `Il n'y a pas encore de ${info.meta.contentUnit ?? 'vidéo'} sur le serveur.`
+      : `Toutes les ${info.meta.contentUnit ?? 'vidéo'}s ont déjà été jouées dans ce salon. Ajoute-en dans selection.txt et redémarre le serveur.`,
 };
 
 interface GamePanelProps {

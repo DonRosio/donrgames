@@ -28,7 +28,7 @@ export function HomePage({ joinCode }: { joinCode: string | null }) {
   const [password, setPassword] = useState(gamePasswordStore.load);
   // The code typed belongs to a room of a locked game: its password is asked under the code.
   const [joinLocked, setJoinLocked] = useState(false);
-  const locked = games?.find((game) => game.meta.id === gameId)?.meta.locked === true;
+  const locked = games?.find((game) => game.meta.id === gameId)?.meta.locked !== undefined;
 
   useEffect(() => {
     document.title = 'Mini-jeux entre amis';

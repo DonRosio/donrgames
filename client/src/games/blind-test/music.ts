@@ -1,5 +1,4 @@
-import { audioContext, resumeAudio } from '../../core/media/audio.ts';
-import type { LocalTrack } from './library.ts';
+import { audioContext } from '../../core/media/audio.ts';
 import { levelGain } from './loudness.ts';
 
 /** Larger files are played at their own level: measuring them would take too much memory. */
@@ -19,23 +18,23 @@ interface Graph {
   analyser: AnalyserNode;
 }
 
-async function measure(track: LocalTrack): Promise<number> {
-  if (track.file.size > MEASURE_MAX_BYTES) return 1;
+async function measure(file: Blob, startMs: number): Promise<number> {
+  if (file.size > MEASURE_MAX_BYTES) return 1;
   try {
     // 8 kHz is enough for a level, and takes six times less memory.
     const context = new OfflineAudioContext(1, 1, 8_000);
-    const buffer = await context.decodeAudioData(await track.file.arrayBuffer());
+    const buffer = await context.decodeAudioData(await file.arrayBuffer());
     const channels = Array.from({ length: buffer.numberOfChannels }, (_, i) =>
       buffer.getChannelData(i),
     );
-    const from = track.startMs / 1000;
+    const from = startMs / 1000;
     return levelGain(channels, buffer.sampleRate, from, from + MEASURE_SECONDS);
   } catch {
     return 1;
   }
 }
 
-/** Plays one track at a time on the television, from the file on its disk. */
+/** Plays one track at a time on the television, from a file it has already downloaded. */
 class MusicPlayer {
   #element: HTMLAudioElement | null = null;
   #graph: Graph | null = null;
@@ -61,7 +60,7 @@ class MusicPlayer {
   }
 
   /** Gets a track ready to start at once; false when the browser cannot play it. */
-  async load(track: LocalTrack): Promise<boolean> {
+  async load(file: Blob, startMs: number): Promise<boolean> {
     const turn = ++this.#turn;
     if (this.#wanted) {
       this.hold();
@@ -69,7 +68,7 @@ class MusicPlayer {
       if (turn !== this.#turn) return false;
     }
     this.#release();
-    this.#url = URL.createObjectURL(track.file);
+    this.#url = URL.createObjectURL(file);
     const playable = new Promise<boolean>((resolve) => {
       const settle = (result: boolean) => () => {
         this.#audio.removeEventListener('canplay', good);
@@ -86,20 +85,20 @@ class MusicPlayer {
     const [ok, gain] = await Promise.all([
       playable,
       Promise.race([
-        measure(track),
+        measure(file, startMs),
         new Promise<number>((resolve) => setTimeout(() => resolve(1), MEASURE_WAIT_MS)),
       ]),
     ]);
     if (turn !== this.#turn || !ok) return false;
     const { duration } = this.#audio;
-    this.#start = track.startMs / 1000 < duration ? track.startMs / 1000 : 0;
+    this.#start = startMs / 1000 < duration ? startMs / 1000 : 0;
     this.#audio.currentTime = this.#start;
     this.#nodes().level.gain.value = gain;
     return true;
   }
 
-  /** Plays from this position of the extract (ms). False when the browser wants a click first. */
-  async play(positionMs: number): Promise<boolean> {
+  /** Plays from this position of the extract (ms). */
+  async play(positionMs: number): Promise<void> {
     clearTimeout(this.#pausing);
     this.#wanted = true;
     const { fade } = this.#nodes();
@@ -112,12 +111,9 @@ class MusicPlayer {
     }
     this.#ramp(fade.gain, 1);
     try {
-      // Without a click on the page, the context stays suspended without any error.
-      void resumeAudio();
       await this.#audio.play();
-      return audioContext().state === 'running' || (await this.#running());
     } catch {
-      return !this.#wanted;
+      // Stopped before it had started.
     }
   }
 
@@ -157,12 +153,6 @@ class MusicPlayer {
       URL.revokeObjectURL(this.#url);
       this.#url = null;
     }
-  }
-
-  #running(): Promise<boolean> {
-    return new Promise((resolve) => {
-      setTimeout(() => resolve(audioContext().state === 'running'), 300);
-    });
   }
 
   #ramp(gain: AudioParam, value: number): void {

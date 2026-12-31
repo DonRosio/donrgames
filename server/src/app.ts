@@ -54,8 +54,13 @@ export async function buildApp(options: AppOptions): Promise<App> {
   const allGames = options.games ?? registeredGames;
   validateRegistry(allGames);
   const metaOf = (game: AnyGameDefinition) => (game.contract as GameContract).meta;
-  const lockedIds = allGames.filter((game) => metaOf(game).locked).map((game) => metaOf(game).id);
-  const locks = new GameLocks(config.gamePasswords, lockedIds);
+  const locked = new Map(
+    allGames.flatMap((game) => {
+      const { id, locked } = metaOf(game);
+      return locked ? [[id, locked] as const] : [];
+    }),
+  );
+  const locks = new GameLocks(config.gamePasswords, locked);
   // A locked game without a password is not offered: forgetting it must not open the game.
   const games = allGames.filter((game) => !metaOf(game).locked || locks.has(metaOf(game).id));
 
@@ -81,21 +86,21 @@ export async function buildApp(options: AppOptions): Promise<App> {
     );
   });
 
-  for (const id of lockedIds) {
+  for (const id of locked.keys()) {
     if (!locks.has(id)) app.log.warn({ game: id }, 'locked game without a password: not offered');
   }
 
   await registerSecurity(app, config);
   registerErrorHandler(app);
 
-  // Content of the non-replayable games: invalid lines are reported, not fatal.
+  // Invalid lines and files are reported, not fatal.
   const content = new Map<string, ContentLibrary>();
   for (const game of games) {
     if (!game.content) continue;
     const id = (game.contract as GameContract).meta.id;
     const library =
       options.content?.get(id) ??
-      loadContentLibrary(config.contentDir, id, game.content === 'text' ? 'text' : 'video');
+      loadContentLibrary(config.contentDir, id, game.content === true ? 'video' : game.content);
     for (const problem of library.problems) app.log.warn({ game: id }, `content: ${problem}`);
     app.log.info({ game: id, items: library.items.length }, 'content loaded');
     content.set(id, library);

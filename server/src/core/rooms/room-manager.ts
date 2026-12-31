@@ -96,7 +96,7 @@ export interface Room {
   /** Settings the host changed: the others follow their (possibly content-based) default. */
   settingsTouched: Set<string>;
   runner: GameRunner | null;
-  /** Content already played in this room, per game: never proposed again here. */
+  /** Content already played in this room, per game. */
   played: Map<string, Set<string>>;
   results: { gameId: string; ranking: RankingEntry[] } | null;
   createdAt: number;
@@ -149,7 +149,7 @@ export interface RoomManagerOptions {
   games?: readonly AnyGameDefinition[];
   scheduler?: Scheduler;
   gameRandom?: GameRandom;
-  /** Content of the games declaring `content: true`, by game id. */
+  /** Content of the games declaring `content`, by game id. */
   content?: ReadonlyMap<string, ContentLibrary>;
   /** Data files of the games declaring `data`, by game id. */
   data?: ReadonlyMap<string, unknown>;
@@ -622,6 +622,8 @@ export class RoomManager {
     if (!game.content) return null;
     const gameId = contractOf(game).meta.id;
     const items = this.#content.get(gameId)?.items ?? [];
+    // A replayable game starts its content again.
+    if (contractOf(game).meta.replayable) return { left: items.length };
     const played = room.played.get(gameId);
     return { left: items.filter((item) => !played?.has(item.id)).length };
   }
@@ -629,13 +631,14 @@ export class RoomManager {
   #contentAccess(room: Room, gameId: string): ContentAccess {
     const items = this.#content.get(gameId)?.items ?? [];
     const played = () => room.played.get(gameId) ?? new Set<string>();
+    const ref = ({ id, title, durationMs }: ContentItem) => ({ id, title, durationMs });
     return {
+      list: () => items.map((item) => ({ ...ref(item), played: played().has(item.id) })),
       remaining: () => items.filter((item) => !played().has(item.id)).length,
       pick: () => {
         const left = items.filter((item) => !played().has(item.id));
         if (left.length === 0) return null;
-        const item = this.#gameRandom.pick(left);
-        return { id: item.id, title: item.title, durationMs: item.durationMs };
+        return ref(this.#gameRandom.pick(left));
       },
       markPlayed: (id) => {
         if (!room.played.has(gameId)) room.played.set(gameId, new Set());

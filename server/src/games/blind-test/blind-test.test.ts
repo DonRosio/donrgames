@@ -15,6 +15,7 @@ const track = (id: string, category = 'Films', heard = false): Track => ({
   category,
   work: `Œuvre ${id}`,
   title: `Titre ${id}`,
+  startMs: 0,
   heard,
 });
 const TRACKS = [
@@ -23,10 +24,22 @@ const TRACKS = [
   ...['j1', 'j2'].map((id) => track(id, 'Jeux vidéo')),
 ];
 
+/** As the core gives them: the name of the file says everything. */
+const content = (tracks: readonly Track[]) =>
+  tracks.map(({ id, category, work, title }) => ({
+    id,
+    title: `${category}/${work} - ${title}${id === 'f1' ? ' @1m20' : ''}`,
+    durationMs: 0,
+  }));
+
 type Settings = { teams?: '0' | '2' | '3' | '4'; tracks?: number; bonus?: boolean };
 
-function open(settings: Settings = {}, players = PLAYERS) {
-  return createHarness(blindTestGame, { players, settings: { tracks: 5, ...settings } });
+function open(settings: Settings = {}, tracks: readonly Track[] = TRACKS) {
+  return createHarness(blindTestGame, {
+    players: PLAYERS,
+    settings: { tracks: 5, ...settings },
+    content: content(tracks),
+  });
 }
 type G = ReturnType<typeof open>;
 
@@ -39,15 +52,15 @@ const ok = { ok: true };
 const refused = (error: string) => ({ ok: false, error });
 
 /** Setup done, first track on the television, not started. */
-function ready(settings: Settings = {}, tracks = TRACKS) {
+function ready(settings: Settings = {}) {
   const g = open(settings);
-  expect(g.act('tele', 'role', { role: 'tv' })).toEqual(ok);
-  expect(g.act('tele', 'tracks', { first: true, tracks })).toEqual(ok);
+  expect(chooseTv(g)).toEqual(ok);
   expect(g.act('pat', 'start')).toEqual(ok);
   loaded(g);
   return g;
 }
-const current = (g: G) => (g.view('tele') as { track: string }).track;
+const chooseTv = (g: G, player: string | null = 'tele') => g.act('pat', 'tv', { player });
+const current = (g: G) => (g.view('tele') as { track: { id: string } }).track.id;
 const loaded = (g: G, status = 'ready') =>
   expect(g.act('tele', 'sound', { track: current(g), status })).toEqual(ok);
 const buzz = (g: G, player: string, round = 1) => g.act(player, 'buzz', { round });
@@ -66,59 +79,71 @@ describe('blind test: setup', () => {
     expect(() => validateGameDefinition(blindTestGame)).not.toThrow();
   });
 
-  it('makes the host the presenter, and leaves the television to be chosen', () => {
+  it('makes the host the presenter, who chooses the television among the others', () => {
     const g = open();
-    expect(view(g, 'pat', 'setup')).toMatchObject({ role: 'presenter', tv: null });
-    expect(view(g, 'ana', 'setup').role).toBe('player');
-    expect(view(g, 'ana', 'setup').sides).toHaveLength(5);
-    g.act('tele', 'role', { role: 'tv' });
-    expect(view(g, 'tele', 'setup').role).toBe('tv');
-    expect(view(g, 'ana', 'setup').sides.map((side) => side.id)).toEqual([
-      'ana',
-      'bob',
-      'cam',
-      'dan',
-    ]);
-  });
-
-  it('only gives a free role, and frees the previous one', () => {
-    const g = open();
-    expect(g.act('ana', 'role', { role: 'presenter' })).toEqual(refused('ROLE_TAKEN'));
-    // The room was created on the computer: it becomes the television, a phone presents.
-    expect(g.act('pat', 'role', { role: 'tv' })).toEqual(ok);
-    expect(view(g, 'ana', 'setup').presenter).toBeNull();
-    expect(g.act('ana', 'role', { role: 'presenter' })).toEqual(ok);
-    expect(g.act('bob', 'role', { role: 'tv' })).toEqual(refused('ROLE_TAKEN'));
-    expect(view(g, 'bob', 'setup').presenter).toEqual({ name: 'ana', connected: true });
-  });
-
-  it('receives the list of the television, in several messages', () => {
-    const g = open();
-    const message = { first: true, tracks: TRACKS.slice(0, 4) };
-    expect(g.act('ana', 'tracks', message)).toEqual(refused('NOT_TELEVISION'));
-    g.act('tele', 'role', { role: 'tv' });
-    g.act('tele', 'tracks', message);
-    g.act('tele', 'tracks', {
-      first: false,
-      tracks: [...TRACKS.slice(4, 7), track('j2', 'Jeux vidéo', true)],
+    const devices = ['tele', 'ana', 'bob', 'cam', 'dan'];
+    expect(view(g, 'pat', 'setup')).toMatchObject({
+      role: 'presenter',
+      tv: null,
+      devices: devices.map((id) => ({ id, nickname: id })),
     });
+    expect(view(g, 'ana', 'setup')).toMatchObject({ role: 'player', devices: [] });
+    expect(view(g, 'ana', 'setup').sides.map((side) => side.id)).toEqual(devices);
+
+    expect(g.act('tele', 'tv', { player: 'tele' })).toEqual(refused('NOT_PRESENTER'));
+    expect(chooseTv(g, 'pat')).toEqual(refused('UNKNOWN_DEVICE'));
+    expect(chooseTv(g, 'nobody')).toEqual(refused('UNKNOWN_DEVICE'));
+    expect(chooseTv(g)).toEqual(ok);
+    expect(view(g, 'tele', 'setup').role).toBe('tv');
+    expect(view(g, 'ana', 'setup').sides.map((side) => side.id)).toEqual(devices.slice(1));
+
+    // Wrong screen: the presenter chooses another one, and the first one plays again.
+    chooseTv(g, 'ana');
+    expect(view(g, 'tele', 'setup').role).toBe('player');
+    expect(view(g, 'pat', 'setup').tv).toEqual({ id: 'ana', name: 'ana', connected: true });
+    chooseTv(g, null);
+    expect(view(g, 'pat', 'setup').tv).toBeNull();
+  });
+
+  it('gives the place of a presenter who left to whoever takes it', () => {
+    const g = open();
+    chooseTv(g);
+    expect(g.act('ana', 'present')).toEqual(refused('ROLE_TAKEN'));
+    g.leave('pat');
+    expect(view(g, 'ana', 'setup').presenter).toBeNull();
+    expect(g.act('ana', 'present')).toEqual(ok);
+    expect(view(g, 'bob', 'setup').presenter).toEqual({ name: 'ana', connected: true });
+    expect(view(g, 'ana', 'setup').devices.map((device) => device.id)).not.toContain('pat');
+    expect(g.act('ana', 'start')).toEqual(ok);
+  });
+
+  it('reads the music of the server, and only shows the categories to the presenter', () => {
+    const g = open();
+    chooseTv(g);
     expect(view(g, 'pat', 'setup').categories).toEqual([
       { name: 'Films', count: 4, fresh: 4, enabled: true },
       { name: 'Animés', count: 2, fresh: 2, enabled: true },
-      { name: 'Jeux vidéo', count: 2, fresh: 1, enabled: true },
+      { name: 'Jeux vidéo', count: 2, fresh: 2, enabled: true },
     ]);
-    // Another folder replaces the first one.
-    g.act('tele', 'tracks', { first: true, tracks: [track('x')] });
-    expect(view(g, 'pat', 'setup').categories).toHaveLength(1);
+    const hints = /Films|Animés|Jeux vidéo/;
+    for (const player of ['tele', 'ana']) {
+      expect(JSON.stringify(g.view(player))).not.toMatch(hints);
+    }
+    g.act('pat', 'start');
+    loaded(g);
+    g.act('pat', 'play');
+    for (const player of ['tele', 'ana']) {
+      expect(JSON.stringify(g.view(player))).not.toMatch(hints);
+    }
+    g.act('pat', 'reveal');
+    expect(JSON.stringify(g.view('tele'))).not.toMatch(hints);
   });
 
   it('says what is missing before starting', () => {
-    const g = open({ teams: '2' });
+    const g = open({ teams: '2' }, [track('a')]);
     expect(g.act('ana', 'start')).toEqual(refused('NOT_PRESENTER'));
     expect(g.act('pat', 'start')).toEqual(refused('TELEVISION_NOT_READY'));
-    g.act('tele', 'role', { role: 'tv' });
-    expect(g.act('pat', 'start')).toEqual(refused('NO_TRACKS'));
-    g.act('tele', 'tracks', { first: true, tracks: [track('a')] });
+    chooseTv(g);
     g.act('pat', 'category', { name: 'Films', enabled: false });
     expect(g.act('pat', 'start')).toEqual(refused('NO_TRACKS'));
     g.act('pat', 'category', { name: 'Films', enabled: true });
@@ -132,8 +157,7 @@ describe('blind test: setup', () => {
 
   it('leaves out a category', () => {
     const g = open({ tracks: 100 });
-    g.act('tele', 'role', { role: 'tv' });
-    g.act('tele', 'tracks', { first: true, tracks: TRACKS });
+    chooseTv(g);
     g.act('pat', 'category', { name: 'Films', enabled: false });
     g.act('pat', 'start');
     expect(g.state.deck.map((item) => item.id).sort()).toEqual(['a1', 'a2', 'j1', 'j2']);
@@ -146,16 +170,26 @@ describe('blind test: teams', () => {
 
   it('spreads the players evenly, and again when a role changes', () => {
     const g = open({ teams: '2' });
-    g.act('tele', 'role', { role: 'tv' });
+    chooseTv(g);
     expect(members(g)).toEqual([
       ['ana', 'cam'],
       ['bob', 'dan'],
     ]);
   });
 
+  it('finds a team for the television that plays again, without touching the others', () => {
+    const g = open({ teams: '2' });
+    chooseTv(g);
+    g.act('ana', 'team', { team: 1 });
+    const before = members(g).flat();
+    chooseTv(g, null);
+    expect(members(g).flat().sort()).toEqual([...before, 'tele'].sort());
+    expect(members(g)[1]).toContain('ana');
+  });
+
   it('lets the players choose, and the presenter mix them', () => {
     const g = open({ teams: '3' });
-    g.act('tele', 'role', { role: 'tv' });
+    chooseTv(g);
     expect(g.act('ana', 'team', { team: 3 })).toEqual(refused('NO_TEAMS'));
     expect(g.act('tele', 'team', { team: 1 })).toEqual(refused('NOT_A_PLAYER'));
     expect(g.act('ana', 'team', { team: 2 })).toEqual(ok);
@@ -208,10 +242,46 @@ describe('blind test: a track', () => {
     expect(view(g, 'ana', 'reveal').answer).toEqual(secret);
   });
 
+  it('only lets the television download the current track and the next one', () => {
+    const g = open({ tracks: 2 });
+    const read = (player: string, id: string) => g.canRead(player, { kind: 'content', id });
+    chooseTv(g);
+    expect(TRACKS.some(({ id }) => read('tele', id))).toBe(false);
+    g.act('pat', 'start');
+    const { track: now, next } = view(g, 'tele', 'ready');
+    expect(
+      TRACKS.filter(({ id }) => read('tele', id))
+        .map(({ id }) => id)
+        .sort(),
+    ).toEqual([now!.id, next!].sort());
+    for (const player of ['pat', 'ana']) {
+      expect(TRACKS.some(({ id }) => read(player, id))).toBe(false);
+      expect(view(g, player, 'ready')).toMatchObject({ track: null, next: null });
+    }
+    loaded(g);
+    g.act('pat', 'play');
+    g.act('pat', 'reveal');
+    g.act('pat', 'next');
+    expect(current(g)).toBe(next);
+    expect(read('tele', now!.id)).toBe(false);
+    // Last track: nothing to download in advance.
+    expect(view(g, 'tele', 'ready').next).toBeNull();
+  });
+
+  it('tells the television where the extract starts, and remembers what was played', () => {
+    const g = open({ tracks: 1 }, [track('f1')]);
+    chooseTv(g);
+    g.act('pat', 'start');
+    expect(view(g, 'tele', 'ready').track).toEqual({ id: 'f1', startMs: 80_000 });
+    loaded(g);
+    expect(g.played).toEqual([]);
+    g.act('pat', 'play');
+    expect(g.played).toEqual(['f1']);
+  });
+
   it('waits for the television before playing', () => {
     const g = open();
-    g.act('tele', 'role', { role: 'tv' });
-    g.act('tele', 'tracks', { first: true, tracks: TRACKS });
+    chooseTv(g);
     g.act('pat', 'start');
     expect(g.act('pat', 'play')).toEqual(refused('TELEVISION_NOT_READY'));
     // News about another track are ignored.
@@ -434,8 +504,9 @@ describe('blind test: disconnections', () => {
     g.advance(40_000);
     expect(g.act('pat', 'resume')).toEqual(refused('TELEVISION_NOT_READY'));
     g.reconnect('tele');
-    loaded(g, 'folder'); // the page was reloaded: its files are gone
-    expect(view(g, 'pat', 'playing').sound).toBe('folder');
+    loaded(g, 'blocked'); // the page was reloaded: its browser wants a click
+    expect(view(g, 'pat', 'playing').sound).toBe('blocked');
+    expect(g.act('pat', 'resume')).toEqual(refused('TELEVISION_NOT_READY'));
     loaded(g);
     g.act('pat', 'resume');
     expect(view(g, 'pat', 'playing').music).toMatchObject({

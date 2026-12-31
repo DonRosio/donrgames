@@ -1,11 +1,9 @@
 import type { GameRandom } from '../../core/engine/random.ts';
+import type { TrackInfo } from './tracks.ts';
 
-export interface Track {
+export interface Track extends TrackInfo {
   id: string;
-  category: string;
-  work: string;
-  title: string;
-  /** Already played on this television, in an earlier game of the evening. */
+  /** Already played in this room, in an earlier game of the evening. */
   heard: boolean;
 }
 

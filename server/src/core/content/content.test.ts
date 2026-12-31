@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -90,5 +90,38 @@ describe('text content library', () => {
     expect(library.items.map((item) => item.title)).toEqual(['sale', 'Fort aux jeux vidéo']);
     expect(library.items[0]).toMatchObject({ id: 'sale', durationMs: 0, file: '' });
     expect(library.problems).toHaveLength(2);
+  });
+});
+
+describe('music folder', () => {
+  it('takes the audio files of the subfolders, with ids that say nothing', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'content-'));
+    const folder = path.join(root, 'music');
+    mkdirSync(path.join(folder, 'Animés'), { recursive: true });
+    const write = (name: string, text = 'music') => writeFileSync(path.join(folder, name), text);
+    write('Animés/Naruto - Rocks @12.mp3');
+    write('Alien.FLAC');
+    write('Animés/._Naruto - Rocks @12.mp3');
+    write('Animés/cover.jpg');
+    write('notes.txt');
+    write('empty.mp3', '');
+    writeFileSync(path.join(root, 'secret.mp3'), 'outside');
+    symlinkSync(path.join(root, 'secret.mp3'), path.join(folder, 'link.mp3'));
+
+    const library = loadContentLibrary(root, 'music', 'audio');
+    expect(library.items).toMatchObject([
+      { title: 'Alien', mime: 'audio/flac', size: 5 },
+      { title: 'Animés/Naruto - Rocks @12', mime: 'audio/mpeg', durationMs: 0 },
+    ]);
+    for (const item of library.items) expect(item.id).toMatch(/^[0-9a-f]{16}$/);
+    expect(library.problems).toEqual([expect.stringContaining('empty.mp3')]);
+    // The same file keeps its id from one start to the next.
+    expect(loadContentLibrary(root, 'music', 'audio')).toEqual(library);
+  });
+
+  it('reports a missing folder', () => {
+    const library = loadContentLibrary(mkdtempSync(path.join(tmpdir(), 'empty-')), 'x', 'audio');
+    expect(library.items).toEqual([]);
+    expect(library.problems[0]).toMatch(/introuvable/);
   });
 });

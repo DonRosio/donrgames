@@ -84,16 +84,19 @@ Verified: the password is asked by the server both to create and to join (tests)
 | Guessing from many addresses.                                                                | Low      | Choose a password that is not a common word; the limits apply per address.      |
 | Two players can agree to give everything to each other.                                      | —        | A rule of the game among friends, not a flaw.                                   |
 
-## 7 bis. Review of "Blind test" (blind-test, December 2026)
+## 7 bis. Review of "Blind test" (blind-test, December 2026, revised January 2027)
 
-New surface: the names of the music files typed by the owner of the television, two seats more in the rooms of this game, a presenter who knows the answers.
+New surface: music files served to one device, two seats more in the rooms of this game, a presenter who knows the answers.
 
-Verified: no file leaves the television's computer, the server only receives names (strict zod schemas: 60 tracks per message, 600 in all, 100 characters per text); the answer is only in the presenter's view before it is revealed, the identifier of the track only in the television's (tests on the views); only the presenter can play, judge and correct the scores, only the television can send tracks and report its sound; a buzz carries the number of its track, and is refused when the music has not started, when the player is locked or when somebody else is answering; the QR code is drawn in the page, without calling any service.
+**The music is protected by copyright**: it must not be reachable by the public. It stays out of git, creating a room takes the password of the game (`locked: 'create'`), and no address gives a file without a session.
 
-| Remaining risk                                                                                        | Severity | Current or possible countermeasure                               |
-| ----------------------------------------------------------------------------------------------------- | -------- | ---------------------------------------------------------------- |
-| Anybody in the room can take the role of the television, or of a missing presenter, during the setup. | Low      | Everybody is in the same room; the host can remove a player.     |
-| The identifier of a track is a plain hash of its path: whoever has the same files could recognise it. | —        | It is only sent to the television, which holds the files anyway. |
+Verified (tests, and by hand with ten devices): only the television of a running game can download, and only the current track and the next one (404 for the presenter and the players, 401 without a session); the identifiers are hashes, the file names never leave the server; links in the folder are ignored, so nothing outside it can be served; the answer is only in the presenter's view before it is revealed, the categories only in theirs; only the presenter can choose the television, play, judge and correct the scores, only the television can report its sound; a buzz carries the number of its track, and is refused when the music has not started, when the player is locked or when somebody else is answering; the QR code is drawn in the page, without calling any service.
+
+| Remaining risk                                                                                         | Severity | Current or possible countermeasure                                                                           |
+| ------------------------------------------------------------------------------------------------------ | -------- | ------------------------------------------------------------------------------------------------------------ |
+| Whoever knows the password can make a television of their own device, and keep the files it downloads. | Medium   | Only give the password to friends; change it in `GAME_PASSWORDS`; remove `content/blind-test` when not used. |
+| The guests join with the code of the room alone.                                                       | Low      | They cannot download anything unless the presenter chooses their device; 10 wrong codes block the address.   |
+| A television downloads whole files (up to 50 MB each): a large folder uses bandwidth.                  | Low      | One track in advance only; the presenter sets the pace.                                                      |
 
 ## 8. Repository security
 

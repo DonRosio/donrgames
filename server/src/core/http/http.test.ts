@@ -34,7 +34,6 @@ describe('HTTP API', () => {
       'defusal',
       'whos-most',
       'incognito',
-      'blind-test',
     ]);
   });
 

@@ -6,21 +6,18 @@ import { testConfig } from '../../test/helpers.ts';
 import { fixtureGame } from '../engine/fixtures/fixture-game.ts';
 import type { AnyGameDefinition } from '../engine/types.ts';
 
-const locked: AnyGameDefinition = {
+const lockedGame = (id: string, locked: true | 'create'): AnyGameDefinition => ({
   ...fixtureGame,
-  contract: {
-    ...fixtureGame.contract,
-    meta: { ...fixtureGame.contract.meta, id: 'secret', locked: true },
-  },
-};
-const games = [fixtureGame, locked];
+  contract: { ...fixtureGame.contract, meta: { ...fixtureGame.contract.meta, id, locked } },
+});
+const games = [fixtureGame, lockedGame('secret', true), lockedGame('party', 'create')];
 const PASSWORD = 'sesame';
 
 let built: App;
 
 beforeEach(async () => {
   built = await buildApp({
-    config: testConfig({ GAME_PASSWORDS: `secret=${PASSWORD}` }),
+    config: testConfig({ GAME_PASSWORDS: `secret=${PASSWORD},party=${PASSWORD}` }),
     games,
     sweepIntervalMs: 0,
   });
@@ -54,6 +51,15 @@ describe('locked games', () => {
       error: 'PASSWORD_WRONG',
     });
     expect((await join(code, 'Tom', { password: PASSWORD })).status).toBe(200);
+  });
+
+  it('may only guard the creation: the code of the room is then enough for the guests', async () => {
+    expect((await create({ gameId: 'party' })).body).toEqual({ error: 'PASSWORD_REQUIRED' });
+    expect((await create({ gameId: 'party', password: 'wrong' })).body).toEqual({
+      error: 'PASSWORD_WRONG',
+    });
+    const { body } = await create({ gameId: 'party', password: PASSWORD });
+    expect((await join(body.code!, 'Tom')).status).toBe(200);
   });
 
   it('do not change the other games', async () => {

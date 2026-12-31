@@ -1,4 +1,4 @@
-// Checks content/<game>/selection.txt and the files it lists. Usage: npm run content:check
+// Checks content/<game>/selection.txt and the files it lists, or the music of a folder. Usage: npm run content:check
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { loadContentLibrary } from '../server/src/core/content/library.ts';
@@ -29,11 +29,13 @@ for (const gameId of games) {
     }
     continue;
   }
-  const text = definition?.content === 'text';
-  const library = loadContentLibrary(contentDir, gameId, text ? 'text' : 'video');
-  console.log(`\n${gameId} : ${library.items.length} ${text ? 'texte(s)' : 'vidéo(s)'} retenu(s)`);
+  const content = definition?.content;
+  const kind = content === undefined || content === true ? 'video' : content;
+  const library = loadContentLibrary(contentDir, gameId, kind);
+  const unit = { video: 'vidéo(s)', text: 'texte(s)', audio: 'musique(s)' }[kind];
+  console.log(`\n${gameId} : ${library.items.length} ${unit} retenu(s)`);
   for (const item of library.items) {
-    if (text) {
+    if (kind !== 'video') {
       console.log(`  ✓ ${item.title}`);
       continue;
     }

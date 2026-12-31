@@ -126,7 +126,7 @@ ssh mini-jeux@server systemctl --user status mini-jeux
 ssh mini-jeux@server journalctl --user -u mini-jeux -f   # logs (no IP/nickname/code, see security-review.md)
 ```
 
-## 5. Content and fonts (dubbing videos, who's-most and Incognito questions)
+## 5. Content and fonts (dubbing videos, questions, music)
 
 `content/` is not versioned (see `.gitignore`): it is copied separately, with `rsync`, as planned
 in `architecture.md` §7.5.
@@ -164,6 +164,17 @@ ssh mini-jeux@server nano mini-jeux/current/.env   # add: GAME_PASSWORDS=donropo
 ssh mini-jeux@server mkdir -p mini-jeux/current/content/donropokys
 rsync -avz content/donropokys/board.json mini-jeux@server:mini-jeux/current/content/donropokys/
 ssh mini-jeux@server systemctl --user restart mini-jeux   # re-reads .env and board.json
+```
+
+Blind test is locked too, but only to create a room: its guests just need the code. Its music is
+copied like the videos. It is protected by copyright: never in git, and never without a password.
+File names: `category/work - title @45.mp3` (see `architecture.md` §7 septies).
+
+```bash
+ssh mini-jeux@server nano mini-jeux/current/.env   # GAME_PASSWORDS=donropokys=<password>,blind-test=<password>
+ssh mini-jeux@server mkdir -p mini-jeux/current/content/blind-test
+rsync -av --delete content/blind-test/ mini-jeux@server:mini-jeux/current/content/blind-test/
+ssh mini-jeux@server systemctl --user restart mini-jeux   # re-reads .env and the folder
 ```
 
 Without the other folders, the games are displayed but cannot be started ("no question left"). Do this
