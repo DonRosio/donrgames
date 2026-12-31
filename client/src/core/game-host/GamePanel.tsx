@@ -8,7 +8,8 @@ import { SettingsForm } from './SettingsForm.tsx';
 import styles from './GamePanel.module.css';
 
 const UNAVAILABLE: Record<string, (info: GameInfo) => string> = {
-  NOT_ENOUGH_PLAYERS: (info) => `Il faut au moins ${info.meta.minPlayers} joueurs connectés.`,
+  NOT_ENOUGH_PLAYERS: (info) =>
+    `Il faut au moins ${info.meta.minPlayers} ${info.meta.extraSeats ? 'appareils' : 'joueurs'} connectés.`,
   TOO_MANY_PLAYERS: (info) => `Ce jeu accepte au plus ${info.meta.maxPlayers} joueurs.`,
   WRONG_PLAYER_COUNT: (info) =>
     `Ce jeu se joue à exactement ${playerCountLabel(info.meta)} connectés.`,

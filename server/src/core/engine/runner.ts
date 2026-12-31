@@ -29,6 +29,8 @@ export interface RunnerOptions {
   definition: AnyGameDefinition;
   runId: string;
   participants: readonly string[];
+  /** Host of the room at launch. */
+  host: string;
   settings: Record<string, SettingValue>;
   roster: Roster;
   clock: Clock;
@@ -93,6 +95,7 @@ export class GameRunner {
     const ctx = this.#context();
     this.#state = this.definition.setup(ctx, {
       players: this.#options.participants,
+      host: this.#options.host,
       settings: this.#options.settings,
     });
     this.#currentPhase().enter?.(this.#state, ctx);

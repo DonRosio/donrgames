@@ -92,6 +92,7 @@ export function createHarness<C extends GameContract, S, V extends { phase: Phas
     definition,
     runId: 'test-run',
     participants: options.players,
+    host,
     settings: {
       ...defaultSettings(definition.contract.settings),
       ...(options.settings as Record<string, SettingValue>),

@@ -84,6 +84,17 @@ Verified: the password is asked by the server both to create and to join (tests)
 | Guessing from many addresses.                                                                | Low      | Choose a password that is not a common word; the limits apply per address.      |
 | Two players can agree to give everything to each other.                                      | —        | A rule of the game among friends, not a flaw.                                   |
 
+## 7 bis. Review of "Blind test" (blind-test, December 2026)
+
+New surface: the names of the music files typed by the owner of the television, two seats more in the rooms of this game, a presenter who knows the answers.
+
+Verified: no file leaves the television's computer, the server only receives names (strict zod schemas: 60 tracks per message, 600 in all, 100 characters per text); the answer is only in the presenter's view before it is revealed, the identifier of the track only in the television's (tests on the views); only the presenter can play, judge and correct the scores, only the television can send tracks and report its sound; a buzz carries the number of its track, and is refused when the music has not started, when the player is locked or when somebody else is answering; the QR code is drawn in the page, without calling any service.
+
+| Remaining risk                                                                                        | Severity | Current or possible countermeasure                               |
+| ----------------------------------------------------------------------------------------------------- | -------- | ---------------------------------------------------------------- |
+| Anybody in the room can take the role of the television, or of a missing presenter, during the setup. | Low      | Everybody is in the same room; the host can remove a player.     |
+| The identifier of a track is a plain hash of its path: whoever has the same files could recognise it. | —        | It is only sent to the television, which holds the files anyway. |
+
 ## 8. Repository security
 
 - **Before each commit** (`.githooks/pre-commit`, enabled by `npm install`): gitleaks looks for a secret in the staged changes, Prettier checks the format of the staged files. A commit that fails is refused.

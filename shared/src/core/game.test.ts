@@ -49,4 +49,10 @@ describe('player count label', () => {
     expect(playerCountLabel({ ...meta, playerCounts: [5, 10] })).toBe('5 ou 10 joueurs');
     expect(playerCountLabel({ ...meta, playerCounts: [4, 6, 8] })).toBe('4, 6 ou 8 joueurs');
   });
+
+  it('leaves out the seats of those who do not play', () => {
+    expect(playerCountLabel({ ...meta, minPlayers: 3, maxPlayers: 12, extraSeats: 2 })).toBe(
+      '1 à 10 joueurs',
+    );
+  });
 });

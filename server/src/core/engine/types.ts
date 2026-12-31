@@ -139,7 +139,11 @@ export interface GameDefinition<
   V extends { phase: PhaseOf<C> } = { phase: PhaseOf<C> },
 > {
   contract: C;
-  setup(ctx: GameContext<C>, init: { players: readonly string[]; settings: SettingsOf<C> }): S;
+  /** `host`: who launched the game; the host can change later, during the game. */
+  setup(
+    ctx: GameContext<C>,
+    init: { players: readonly string[]; host: string; settings: SettingsOf<C> },
+  ): S;
   initialPhase: PhaseOf<C>;
   phases: { [P in PhaseOf<C>]: PhaseDef<C, S> };
   /** Pure: what this player is allowed to see. Must never leak other players' secrets. */

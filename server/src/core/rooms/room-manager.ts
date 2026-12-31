@@ -235,7 +235,7 @@ export class RoomManager {
   joinRoom(input: { code: string; nickname: string }): NewSession {
     const room = this.#rooms.get(input.code);
     if (!room) throw new DomainError('ROOM_NOT_FOUND');
-    if (room.players.size >= this.#limits.maxPlayersPerRoom) throw new DomainError('ROOM_FULL');
+    if (room.players.size >= this.#seats(room)) throw new DomainError('ROOM_FULL');
     const nickname = checkNickname(input.nickname);
     const key = nicknameKey(nickname);
     for (const other of room.players.values()) {
@@ -366,6 +366,7 @@ export class RoomManager {
       definition: game,
       runId: this.#random.id(6),
       participants,
+      host: room.hostId,
       settings,
       content: this.#contentAccess(room, gameId),
       data: this.#data.get(gameId),
@@ -564,7 +565,7 @@ export class RoomManager {
       me: viewerId,
       hostId: room.hostId,
       status: room.status,
-      maxPlayers: this.#limits.maxPlayersPerRoom,
+      maxPlayers: this.#seats(room),
       players: [...room.players.values()].map((player) => ({
         id: player.id,
         nickname: player.nickname,
@@ -579,6 +580,12 @@ export class RoomManager {
   }
 
   // ---------------------------------------------------------------- internals
+
+  /** How many people a room takes: more when its game has a television or a presenter. */
+  #seats(room: Room): number {
+    const game = room.selectedGame ? this.#games.get(room.selectedGame) : undefined;
+    return this.#limits.maxPlayersPerRoom + (game ? (contractOf(game).meta.extraSeats ?? 0) : 0);
+  }
 
   #availability(room: Room, game: AnyGameDefinition): GameAvailability {
     const { id, minPlayers, maxPlayers, playerCounts } = contractOf(game).meta;

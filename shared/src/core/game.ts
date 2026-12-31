@@ -27,12 +27,20 @@ export interface GameMeta {
    * server). Without a password configured, the game is not offered at all.
    */
   locked?: true;
+  /**
+   * People or devices counted in `minPlayers` and `maxPlayers` who do not play (a presenter, a
+   * television): the rooms of this game have that many more seats than the others.
+   */
+  extraSeats?: number;
 }
 
 /** "2 à 10 joueurs", or "5 ou 10 joueurs" for games with fixed player counts. */
 export function playerCountLabel(meta: GameMeta): string {
   const counts = meta.playerCounts;
-  if (!counts || counts.length === 0) return `${meta.minPlayers} à ${meta.maxPlayers} joueurs`;
+  if (!counts || counts.length === 0) {
+    const extra = meta.extraSeats ?? 0;
+    return `${meta.minPlayers - extra} à ${meta.maxPlayers - extra} joueurs`;
+  }
   if (counts.length === 1) return `${counts[0]} joueurs`;
   return `${counts.slice(0, -1).join(', ')} ou ${counts.at(-1)} joueurs`;
 }

@@ -95,6 +95,23 @@ describe('games in a room', () => {
     expect(room().settings).toMatchObject({ rounds: 1 });
   });
 
+  it('has more seats when the game has a presenter or a television', () => {
+    const meta = { ...fixtureGame.contract.meta, extraSeats: 2 };
+    const r = new RoomManager({
+      clock: scheduler.clock,
+      random: counterRandom(),
+      limits: { maxRooms: 10, maxPlayersPerRoom: 2, timings: DEFAULT_TIMINGS },
+      games: [{ ...fixtureGame, contract: { ...fixtureGame.contract, meta } }],
+      scheduler,
+    });
+    const h = r.createRoom({ nickname: 'Un' });
+    for (const nickname of ['Deux', 'Trois', 'Quatre']) {
+      r.joinRoom({ code: h.room.code, nickname });
+    }
+    expect(r.view(h.room, h.player.id).maxPlayers).toBe(4);
+    expect(errorCode(() => r.joinRoom({ code: h.room.code, nickname: 'Cinq' }))).toBe('ROOM_FULL');
+  });
+
   it('refuses to start without enough connected players', () => {
     rooms.detachSocket(bob, 's-bob');
     expect(rooms.view(room(), host.player.id).games[0]).toEqual({

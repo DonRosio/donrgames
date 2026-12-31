@@ -18,6 +18,8 @@ are in English.
   random, a timer, sounds generated in the browser.
 - **Qui est le + ?** (who's the most?): everybody sends a photo of their head, cut out in the
   browser, then votes for the player who best fits each question.
+- **Blind test**: for friends in the same room. A computer plugged into the television plays the
+  music of a local folder, every phone is a buzzer, and the presenter judges from their own phone.
 
 ## Architecture
 
