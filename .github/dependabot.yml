@@ -11,5 +11,4 @@ updates:
       prefix: ci
 
   # npm dependencies are not updated by pull requests (the project commits straight to main):
-  # the weekly audit of the CI reports a newly disclosed vulnerability, and Dependabot alerts
-  # (repository setting) do the same by e-mail.
+  # the Dependabot alerts (repository setting) report a newly disclosed vulnerability.
