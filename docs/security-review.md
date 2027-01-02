@@ -102,7 +102,7 @@ Verified (tests, and by hand with ten devices): only the television of a running
 
 - **Before each commit** (`.githooks/pre-commit`, enabled by `npm install`): gitleaks looks for a secret in the staged changes, Prettier checks the format of the staged files. A commit that fails is refused.
 - **GitHub Actions** (`.github/workflows/ci.yml`), at each push to `main` and **every Monday**: `npm run check`, build, `npm audit`, gitleaks over the whole history. A failure sends an e-mail to the repository's author: that is how a vulnerability discovered in an existing dependency is reported without anybody pushing. Actions pinned by SHA fingerprint, read-only token.
-- **Dependabot** (`.github/dependabot.yml`) keeps the fingerprints of the actions up to date. The npm dependencies are not updated through pull requests (the project commits to `main`): the weekly audit and Dependabot's alerts (repository setting) give warning.
+- **Dependabot** (`.github/dependabot.yml`) keeps the fingerprints of the actions up to date. The npm dependencies are not updated through pull requests (the project commits to `main`): Dependabot's alerts (repository setting) give warning.
 
 ## 9. Limits of the tests
 
