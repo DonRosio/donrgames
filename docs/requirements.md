@@ -46,7 +46,7 @@ Replayability: some games are only interesting once (their content is "consumed"
 - Two actions: "Create a game" and "Join" (code field + nickname).
 - Game code: 6 random characters among A–Z and 0–9, generated with a cryptographic generator (crypto.randomInt), uniqueness checked among the active rooms. Case-insensitive input.
 - Shareable link such as /join/ABC123 that pre-fills the code.
-- Short notice: "No account. Your recordings are deleted at the end of the game."
+- Short notice: "No account. Your voice and your photos are deleted at the end of the game.", and links to the legal notice, the terms of use and the privacy page, shared by every DonR Corporation site (https://donr-corp.fr).
 
 ## First game: "Doublage" (dubbing; provisional name)
 

@@ -17,6 +17,9 @@ import { gamePasswordStore, nicknameStore, sessionStore } from '../session/stora
 import type { StoredSession } from '../session/storage.ts';
 import styles from './HomePage.module.css';
 
+/** The legal pages are written once, for every DonR Corporation site, on its home page. */
+const LEGAL_SITE = 'https://donr-corp.fr';
+
 export function HomePage({ joinCode }: { joinCode: string | null }) {
   const [flash] = useState(takeFlash);
   const [games, setGames] = useState<GameInfo[] | null>(null);
@@ -246,7 +249,13 @@ export function HomePage({ joinCode }: { joinCode: string | null }) {
       )}
 
       <footer className={styles.footer}>
-        <p>Aucun compte. Tes enregistrements sont supprimés à la fin de la partie.</p>
+        <p>Aucun compte. Ta voix et tes photos sont supprimées à la fin de la partie.</p>
+        <nav className={styles.legal} aria-label="Informations légales">
+          <a href={LEGAL_SITE}>DonR Corporation</a>
+          <a href={`${LEGAL_SITE}/mentions-legales/`}>Mentions légales</a>
+          <a href={`${LEGAL_SITE}/cgu/`}>Conditions d'utilisation</a>
+          <a href={`${LEGAL_SITE}/confidentialite/#donrgames`}>Confidentialité</a>
+        </nav>
       </footer>
     </main>
   );
